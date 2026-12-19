@@ -28,6 +28,73 @@ A completed queue job is not proof that a profile was refreshed. Every attempt w
 - `outcome`, one of: `success`, `stale_revision`, `duplicate`, `rate_limited`, `server_error`, `timeout`, `malformed`, `permanent`, `deferred`
 - `http_status`, `revision`, `duration_ms`, `error`, `created_at`
 
+## Design
+
+### Rules
+- **Parse at the boundary.** Raw upstream JSON never gets past the parser. Everything after it works with typed DTOs, so no code reads array keys with silent defaults (that was the original bug).
+- **Thin job, logic in actions.** The queue job only wires context, middleware and retry decisions. The refresh logic is a plain class that can be tested without a queue.
+- **Each class does one thing.** Fetching, parsing, deciding retries, writing and logging are separate, so each failure case has one place to test.
+- **No new pattern without a reason.** Every pattern below solves a specific problem in this task. There's no repository wrapper around Eloquent, and no event bus.
+
+### Patterns and where they're used
+
+| Pattern | Where | Why |
+|---|---|---|
+| **Adapter** behind a contract | `Contracts\ProfileSource`, implemented by `Sources\FakeUpstreamSource` and `Sources\OnlyFansSource` | The fake upstream and the real OnlyFans API differ in URL, headers and signing. The rest of the app depends only on `fetch(username): FetchResponse`. Bound in `AppServiceProvider`, chosen by config. |
+| **Strategy** | `Contracts\RefreshHandler`, implemented by `Refresh\LegacyRefreshHandler` (the broken one) and `Refresh\RefreshProfile` (the fix) | The same job and workload run against either handler via `REFRESH_HANDLER=legacy\|fixed`. This gives a fair before/after comparison with no code change. |
+| **Strategy (format readers)** | `Parsing\Formats\TopLevelFormat` and `Parsing\Formats\NestedProfileFormat`, tried in order by `ProfileResponseParser` | Upstream changed format once and may again. A new format means adding one class, not editing conditionals. Each reader says whether it `supports()` the payload. |
+| **Action** (single-purpose service) | `Refresh\RefreshProfile`, `Scheduling\DispatchDueProfiles` | The business logic lives outside the job, so it's easy to unit-test and to call from the crash-replay test. |
+| **Policy** | `Queue\RetryPolicy` turns a `FailureKind` and attempt number into a `RetryDecision` | All retry, backoff and jitter rules sit in one pure, testable class instead of being spread across `catch` blocks. |
+| **Job middleware** (chain of responsibility) | `Queue\Middleware\AccountCooldown`, `Queue\Middleware\AccountConcurrencyLimit` (Redis funnel), plus Laravel's `WithoutOverlapping` | Account isolation sits around the job, not inside it, and each guard can be tested and reordered separately. |
+| **Exception hierarchy** | `Exceptions\UpstreamException`, with subclasses `RateLimited`, `ServerError`, `UpstreamTimeout`, `PermanentFailure` and `MalformedResponse`. Each subclass returns its `FailureKind`. | The source and parser throw typed failures. The policy maps them to decisions, and nothing has to check status codes in two places. |
+| **Conditional write** (optimistic concurrency) | `Persistence\ProfileWriter` | Writes are `WHERE revision < :rev`, so the ordering guarantee lives in the database, not in timing or locks. |
+
+### DTOs and value types
+Plain `final readonly class` objects (PHP 8.5). There's no DTO library, since the needs are small and plain classes are easy to explain.
+
+| Type | Kind | Fields / purpose |
+|---|---|---|
+| `Data\FetchResponse` | DTO | `status`, `body` (size-capped string), `durationMs`, `headers` (allow-listed). This is the source's only output. |
+| `Data\ProfileData` | DTO | `username`, `revision`, `likes`, `name`, `about`, `avatarUrl`, `headerUrl`, `postsCount`, `photosCount`, `videosCount`, `isVerified`, `joinedAt`. It can only be built by the parser, and the constructor checks the invariants (`likes >= 0`, `revision > 0`). |
+| `Data\RefreshContext` | DTO | `accountId`, `profileId`, `username`, `jobUuid`, `attempt`. Built once per attempt and passed to every log line. It holds no secrets. |
+| `Data\RetryDecision` | DTO | `action` (`release\|fail`), `delaySeconds`, `accountCooldownSeconds`, `reason`. |
+| `Data\WriteResult` | DTO | `outcome` (`applied\|duplicate\|stale_revision`), `storedRevision`. |
+| `Data\WorkloadReport` | DTO | Per-account successes, attempts, attempts per success, oldest-wait age and data checks. The report command renders it. |
+| `Enums\RefreshOutcome` | backed enum | `success`, `duplicate`, `stale_revision`, `rate_limited`, `server_error`, `timeout`, `malformed`, `permanent`, `deferred`. Stored in `refresh_attempts.outcome`. |
+| `Enums\FailureKind` | backed enum | `rate_limited`, `server_error`, `timeout`, `malformed`, `permanent`, each with an `isRetryable()` method. |
+| `Enums\RefreshTier` | backed enum | `Daily` (24h) and `Every72h`, with `forLikes(int $likes)` (`> 100000` gives Daily). This keeps the 100,000 boundary in one place. |
+
+### Folder layout
+```
+app/
+  Contracts/        ProfileSource, RefreshHandler
+  Data/             FetchResponse, ProfileData, RefreshContext, RetryDecision, WriteResult, WorkloadReport
+  Enums/            RefreshOutcome, FailureKind, RefreshTier
+  Exceptions/Upstream/  UpstreamException + subclasses
+  Sources/          FakeUpstreamSource, OnlyFansSource
+  Parsing/          ProfileResponseParser, Formats/{TopLevelFormat, NestedProfileFormat}
+  Refresh/          RefreshProfile, LegacyRefreshHandler
+  Persistence/      ProfileWriter, AttemptRecorder
+  Queue/            RetryPolicy, Middleware/{AccountCooldown, AccountConcurrencyLimit}
+  Scheduling/       DispatchDueProfiles
+  Jobs/             RefreshProfileJob
+  Models/           Account, Profile, RefreshAttempt
+  Http/Controllers/ FakeUpstreamController
+  Console/Commands/ DispatchDue, WorkloadRun, WorkloadReport
+```
+
+### How a refresh flows
+```
+RefreshProfileJob
+  → middleware: WithoutOverlapping(profile) → AccountCooldown → AccountConcurrencyLimit
+  → RefreshHandler (RefreshProfile)
+      ProfileSource::fetch()            → FetchResponse | throws UpstreamException
+      ProfileResponseParser::parse()    → ProfileData   | throws MalformedResponse
+      ProfileWriter::apply()            → WriteResult (applied / duplicate / stale_revision)
+      AttemptRecorder::record()         → refresh_attempts row + structured log
+  ← on UpstreamException: RetryPolicy::decide() → RetryDecision → release(delay) / fail() + account cooldown
+```
+
 ## Steps
 
 ### 0. Setup (10 min)
@@ -66,12 +133,12 @@ A completed queue job is not proof that a profile was refreshed. Every attempt w
 - Commit as `repro: legacy handler + failing regression tests`.
 
 ### 3. Protect the data (35 min): 70% of the grade
-- `ProfileResponseParser` returns a `ParsedProfile` object or throws `MalformedResponse`:
-  - `likes` is read from the top level or from `profile.likes`
+- `ProfileResponseParser` returns a `ProfileData` DTO or throws `MalformedResponse`:
+  - `likes` is read from the top level (`TopLevelFormat`) or from `profile.likes` (`NestedProfileFormat`)
   - a missing `likes` is invalid
   - `likes` must be an integer of 0 or more; negative values, floats and strings are rejected
   - `revision` is required and must be a positive integer
-- `ProfileWriter` makes an atomic conditional update:
+- `ProfileWriter` makes an atomic conditional update and returns a `WriteResult`:
   ```sql
   UPDATE profiles SET ..., revision = :rev, last_success_at = now()
   WHERE id = :id AND (revision IS NULL OR revision < :rev)
