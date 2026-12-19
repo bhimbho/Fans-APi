@@ -1,8 +1,8 @@
 {
     "$schema": "https://getcomposer.org/schema.json",
-    "name": "laravel/laravel",
+    "name": "fansapi/fans-api",
     "type": "project",
-    "description": "The skeleton application for the Laravel framework.",
+    "description": "Fans API: OnlyFans profile-fetch service with queued refreshes (Horizon), Scout and Redis.",
     "keywords": ["laravel", "framework"],
     "license": "MIT",
     "require": {
