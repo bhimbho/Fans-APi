@@ -45,4 +45,14 @@ class FetchLiveCommandTest extends TestCase
             ->expectsOutputToContain('unauthorized')
             ->assertFailed();
     }
+
+    #[Test]
+    public function a_malformed_profile_fails_with_the_parser_reason(): void
+    {
+        Http::fake(['*' => Http::response('{"username":"madison420ivy","name":"x"}')]);
+
+        $this->artisan('onlyfans:fetch', ['username' => 'madison420ivy'])
+            ->expectsOutputToContain('invalid profile (malformed): missing likes')
+            ->assertFailed();
+    }
 }

@@ -177,4 +177,46 @@ class ProfileResponseParserTest extends TestCase
 
         $this->assertSame(11, $data->revision);
     }
+
+    #[Test]
+    public function it_rejects_a_nested_profile_that_names_a_different_user(): void
+    {
+        $this->expectException(MalformedResponse::class);
+        $this->expectExceptionMessage('username');
+
+        $this->parse(json_encode(['revision' => 11, 'profile' => ['username' => 'someone-else', 'likes' => 121000]]));
+    }
+
+    #[Test]
+    public function a_nested_username_that_matches_is_accepted(): void
+    {
+        $data = $this->parse(json_encode(['username' => 'madison420ivy', 'revision' => 11, 'profile' => ['username' => 'Madison420ivy', 'likes' => 121000]]));
+
+        $this->assertSame(121000, $data->likes);
+    }
+
+    #[Test]
+    public function the_real_payload_keeps_its_upstream_id_and_the_allow_listed_extras(): void
+    {
+        $data = $this->parse(self::fixture('onlyfans_profile'), observedRevision: 1_797_000_000_000);
+
+        $this->assertSame(15585607, $data->upstreamId);
+        $this->assertSame(2104, $data->mediasCount);
+        $this->assertSame(3, $data->favoritesCount);
+        $this->assertTrue($data->isPerformer);
+        $this->assertNull($data->lastSeenAt, 'lastSeen is null in the fixture');
+        $this->assertSame(['medias_count' => 2104, 'favorites_count' => 3, 'is_performer' => true], $data->extra());
+    }
+
+    #[Test]
+    public function extras_with_the_wrong_type_are_left_out(): void
+    {
+        $data = $this->parse(json_encode([
+            'username' => 'madison420ivy', 'revision' => 11, 'likes' => 5,
+            'id' => 'not-a-number', 'mediasCount' => -1, 'isPerformer' => 'yes', 'lastSeen' => '2026-12-01T10:00:00+00:00',
+        ]));
+
+        $this->assertNull($data->upstreamId);
+        $this->assertSame(['last_seen_at' => '2026-12-01T10:00:00+00:00'], $data->extra());
+    }
 }

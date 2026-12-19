@@ -361,7 +361,7 @@ RefreshProfileJob  (tries = 0, retryUntil = +15 min; limit enforced on upstream 
 - **Oldest waiting job is reported per account.** The queue-wide number went *up* under the fix (10s → 13s), because jobs that the busy account deliberately holds during its cooldown keep their first-dispatch age. Only the per-account number shows the isolation. The sampler reads the account ID from the serialized command without unserializing it.
 - **`pushedAt` survives releases (checked):** busy-account jobs were released up to 29 times and still report ages up to 13s. If release reset `pushedAt`, no age could exceed the 1–3s release delay.
 - **Two problems the real runs found, each fixed test-first:**
-  1. *The concurrency funnel throttled the healthy account by itself.* A job that found both slots busy was released for 1–3s, while a fetch takes about 30ms, so 15 healthy jobs took 10s. Now it polls for a slot every 100ms for up to `refresh.concurrency.wait_seconds` (2, which is 1–2s in practice because Laravel's limiter counts whole seconds) before releasing. The healthy account then finished in about 1s.
+  1. *The concurrency funnel throttled the healthy account by itself.* A job that found both slots busy was released for 1–3s, while a fetch takes about 30ms, so 15 healthy jobs took 10s. Now it polls for a slot every 100ms for up to `refresh.concurrency.wait_seconds` (2, which is 1–2s in practice because Laravel's limiter counts whole seconds) before releasing. The healthy account then finished in about 1s. *(Superseded after the second review: the wait blocked workers, so a job that finds no slot is now released at once, and workers poll every 0.5s.)*
   2. *A crash between the profile write and the attempt row lost the record of the write.* The first manual `kill -9` replay showed only a `duplicate` row and no `success`. The write and its attempt row now commit in one transaction, and the crash hook runs after that commit.
 - **Crash replay under real Horizon** (`evidence/crash-replay.txt`):
   - `REFRESH_PAUSE_AFTER_WRITE_SECONDS=15` holds the job after its commit, then `pkill -9` kills every worker.
@@ -398,6 +398,17 @@ RefreshProfileJob  (tries = 0, retryUntil = +15 min; limit enforced on upstream 
   - The workload now runs on its own `refresh-workload` queue, dispatches only its own accounts' profiles, clears only its own queue, and refuses to run in production. Before this, it deleted the shared `refresh` queue.
   - `profiles:track <username> --now` starts tracking profiles. `REFRESH_SOURCE` is passed through compose.
   - A live profile was refreshed end to end by a Horizon job from the real API, then stored and served (`evidence/live-refresh.txt`). Both workloads were re-run on the isolated queue.
+- **Follow-up to a second outside review of commit 1df6531** (test-first, suite **281 of 281 passing**, `evidence/review2-green.txt`). Nine fixes:
+  - repair acts only on evidence, and clears abandoned claims
+  - a body that fails mid-stream is a retryable timeout
+  - a job finds no slot → released at once; workers' idle sleep cut to 0.5s; fairness measured before and after
+  - atomic Lua cooldown
+  - account protection survives the retry cap
+  - workload reports are stored
+  - the `reason()` call is fixed
+  - the nested username is checked
+
+  It also adds full field coverage (`upstream_id`, plus an allow-listed `extra`), and the README now covers live setup and states the live limits.
 
 ## Cut-list if time runs short
 Steps 4 and 6 (before/after workload) are 85% of the grade and are never cut. Cut in this order:

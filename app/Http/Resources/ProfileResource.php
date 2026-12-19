@@ -14,12 +14,22 @@ class ProfileResource extends JsonResource
     {
         return [
             'username' => $this->username,
+            'upstream_id' => $this->upstream_id,
             'name' => $this->name,
             'about' => $this->about,
+            'avatar_url' => $this->avatar_url,
+            'header_url' => $this->header_url,
             'likes' => $this->likes,
-            'revision' => $this->revision,
             'posts_count' => $this->posts_count,
+            'photos_count' => $this->photos_count,
+            'videos_count' => $this->videos_count,
+            'medias_count' => $this->extra['medias_count'] ?? null,
+            'favorites_count' => $this->extra['favorites_count'] ?? null,
             'is_verified' => $this->is_verified,
+            'is_performer' => $this->extra['is_performer'] ?? null,
+            'joined_at' => $this->joined_at?->toIso8601String(),
+            'last_seen_at' => $this->extra['last_seen_at'] ?? null,
+            'revision' => $this->revision,
             'refresh' => [
                 'last_attempt_at' => $this->last_attempt_at?->toIso8601String(),
                 'last_success_at' => $this->last_success_at?->toIso8601String(),

@@ -26,6 +26,33 @@ final readonly class WorkloadReporter
 {
     public function __construct(private AccountThrottle $throttle) {}
 
+    /** Ends a run and stores its report, which can't be rebuilt once the next run starts. */
+    public function finish(WorkloadRun $run): WorkloadReport
+    {
+        $run->update(['finished_at' => now()]);
+        $report = $this->build($run->fresh());
+        $run->update(['report' => $report->toText()]);
+
+        return $report;
+    }
+
+    /**
+     * The run's report: the stored one for a finished run, built live for the
+     * latest run, and null for an older run that never finished (its accounts
+     * and attempts belong to a later run now).
+     */
+    public function reportFor(WorkloadRun $run): ?string
+    {
+        if ($run->report !== null) {
+            return $run->report;
+        }
+
+        $latest = WorkloadRun::query()->latest('started_at')->latest('id')->value('id');
+
+        return $latest === $run->id ? $this->build($run)->toText() : null;
+    }
+
+    /** Builds from the current workload accounts: only valid for the latest run. */
     public function build(WorkloadRun $run): WorkloadReport
     {
         $samples = QueueSample::query()->where('run_id', $run->id);

@@ -2,20 +2,35 @@
 
 namespace Tests\Feature\Sources;
 
+use App\Contracts\ProfileSource;
 use App\Contracts\RequestSigner;
+use App\Data\RefreshContext;
 use App\Data\SignedHeaders;
+use App\Enums\RefreshOutcome;
 use App\Exceptions\Upstream\MalformedResponse;
+use App\Exceptions\Upstream\UpstreamTimeout;
+use App\Models\Profile;
+use App\Models\RefreshAttempt;
 use App\Parsing\ProfileResponseParser;
+use App\Refresh\RefreshProfile;
 use App\Sources\OnlyFans\OnlyFansSource;
+use GuzzleHttp\Promise\Create;
+use GuzzleHttp\Psr7\FnStream;
+use GuzzleHttp\Psr7\Response as Psr7Response;
+use GuzzleHttp\Psr7\Utils;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use PHPUnit\Framework\Attributes\Test;
+use RuntimeException;
 use Tests\TestCase;
 
 class OnlyFansSourceTest extends TestCase
 {
+    use RefreshDatabase;
+
     private const int NOW_MS = 1_797_000_000_123;
 
     /** @var list<string> paths the fake signer was asked to sign */
@@ -174,5 +189,79 @@ class OnlyFansSourceTest extends TestCase
 
         $this->expectException(ConnectionException::class);
         $this->source()->fetch('madison420ivy');
+    }
+
+    #[Test]
+    public function a_body_that_fails_while_being_read_is_a_transport_failure_and_the_stream_is_closed(): void
+    {
+        $closed = false;
+        $body = FnStream::decorate(Utils::streamFor('{"username":'), [
+            'read' => fn () => throw new RuntimeException('Connection reset by peer'),
+            'eof' => fn () => false,
+            'close' => function () use (&$closed) {
+                $closed = true;
+            },
+        ]);
+        Http::fake(['*' => fn () => Create::promiseFor(new Psr7Response(200, [], $body))]);
+
+        try {
+            $this->source()->fetch('madison420ivy');
+            $this->fail('expected a ConnectionException');
+        } catch (ConnectionException $e) {
+            $this->assertStringContainsString('Connection reset by peer', $e->getMessage());
+        }
+        $this->assertTrue($closed, 'the stream is closed even when reading fails');
+    }
+
+    #[Test]
+    public function a_body_failure_during_a_refresh_is_recorded_as_a_timeout_and_keeps_the_data(): void
+    {
+        $profile = Profile::factory()->lastValid()->create();
+        $body = FnStream::decorate(Utils::streamFor(''), [
+            'read' => fn () => throw new RuntimeException('Connection reset by peer'),
+            'eof' => fn () => false,
+        ]);
+        Http::fake(['*' => fn () => Create::promiseFor(new Psr7Response(200, [], $body))]);
+        $this->app->instance(ProfileSource::class, $this->source());
+
+        try {
+            $this->app->make(RefreshProfile::class)->refresh($profile, RefreshContext::forProfile($profile, 'job-1', 1, 'fixed'));
+            $this->fail('expected an UpstreamTimeout');
+        } catch (UpstreamTimeout $e) {
+            $this->assertTrue($e->kind()->isRetryable());
+        }
+
+        $this->assertSame(RefreshOutcome::Timeout, RefreshAttempt::query()->sole()->outcome);
+        $this->assertSame(120000, $profile->fresh()->likes);
+    }
+
+    #[Test]
+    public function a_live_style_refresh_stores_every_covered_field_and_the_api_returns_them(): void
+    {
+        $profile = Profile::factory()->create(['username' => 'madison420ivy', 'likes' => null, 'revision' => null]);
+        Http::fake(['*' => Http::response($this->upstreamFixture('onlyfans_profile'))]);
+        $this->app->instance(ProfileSource::class, $this->source());
+
+        $this->app->make(RefreshProfile::class)->refresh($profile, RefreshContext::forProfile($profile, 'job-1', 1, 'fixed'));
+
+        $stored = $profile->fresh();
+        $this->assertSame(15585607, $stored->upstream_id);
+        $this->assertSame(121000, $stored->likes);
+        $this->assertSame(['favorites_count' => 3, 'is_performer' => true, 'medias_count' => 2104], collect($stored->extra)->sortKeys()->all());
+
+        Http::allowStrayRequests();
+        $this->getJson('/api/profiles/madison420ivy')
+            ->assertOk()
+            ->assertJsonPath('data.upstream_id', 15585607)
+            ->assertJsonPath('data.likes', 121000)
+            ->assertJsonPath('data.avatar_url', 'https://example.test/avatars/madison420ivy.jpg')
+            ->assertJsonPath('data.header_url', 'https://example.test/headers/madison420ivy.jpg')
+            ->assertJsonPath('data.photos_count', 1830)
+            ->assertJsonPath('data.videos_count', 274)
+            ->assertJsonPath('data.medias_count', 2104)
+            ->assertJsonPath('data.favorites_count', 3)
+            ->assertJsonPath('data.is_performer', true)
+            ->assertJsonPath('data.last_seen_at', null)
+            ->assertJsonPath('data.joined_at', '2019-03-14T00:00:00+00:00');
     }
 }

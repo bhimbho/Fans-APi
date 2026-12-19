@@ -28,3 +28,27 @@ refresh.attempt {'handler': 'fixed', 'job_uuid': '32bcecc8-13e1-49f3-8c45-b2a37b
 ## the API serves it
 GET /api/profiles/madison420ivy -> HTTP 200
 GET /api/profiles?q=madison -> ['madison420ivy']
+
+# Second live refresh, after full field coverage was added (2026-12-19 10:03:48 UTC)
+horizon: REFRESH_SOURCE=onlyfans REFRESH_HANDLER=fixed
+(the profile was refreshed 24h-tier earlier; made due by hand for this run)
+$ php artisan profiles:dispatch-due
+Dispatched 1 profile refreshes.
+ job_attempt | outcome | http_status | duration_ms | revision_is_fetch_time_ms 
+-------------+---------+-------------+-------------+---------------------------
+           1 | success |         200 |         677 | t
+           1 | success |         200 |         664 | t
+(2 rows)
+
+ upstream_id | likes | name | about | avatar_url | header_url | posts | photos | videos | is_verified | joined_at 
+-------------+-------+------+-------+------------+------------+-------+--------+--------+-------------+-----------
+ t           | t     | t    | t     | t          | t          | t     | t      | t      | t           | t
+(1 row)
+
+ medias_count | favorites_count | is_performer | last_seen_at | jsonb_object_keys_count 
+--------------+-----------------+--------------+--------------+-------------------------
+ t            | t               | t            | f            |                       3
+(1 row)
+
+API fields with a value: ['about', 'avatar_url', 'favorites_count', 'header_url', 'is_performer', 'is_verified', 'joined_at', 'likes', 'medias_count', 'name', 'photos_count', 'posts_count', 'revision', 'upstream_id', 'username', 'videos_count']
+API fields null: ['last_seen_at']

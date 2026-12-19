@@ -42,10 +42,11 @@ final readonly class PrepareWorkload
 
         foreach ($this->numbers($settings->busyProfiles) as $n) {
             $username = self::BUSY."-{$n}";
-            $this->scenarios->put($username, ['steps' => [
-                ['status' => 429, 'for_seconds' => $settings->rateLimitSeconds],
-                ['json' => $this->validResponse($username)],
-            ]]);
+            $valid = ['json' => $this->validResponse($username)] + ($settings->busyDelayMs > 0 ? ['delay_ms' => $settings->busyDelayMs] : []);
+            $this->scenarios->put($username, ['steps' => $settings->rateLimitSeconds > 0
+                ? [['status' => 429, 'for_seconds' => $settings->rateLimitSeconds], $valid]
+                : [$valid],
+            ]);
         }
 
         foreach ($this->numbers($settings->healthyProfiles) as $n) {

@@ -25,6 +25,11 @@ final readonly class ProfileData
         public ?int $videosCount = null,
         public ?bool $isVerified = null,
         public ?CarbonImmutable $joinedAt = null,
+        public ?int $upstreamId = null,
+        public ?int $mediasCount = null,
+        public ?int $favoritesCount = null,
+        public ?bool $isPerformer = null,
+        public ?CarbonImmutable $lastSeenAt = null,
     ) {
         if ($likes < 0) {
             throw new InvalidArgumentException('likes cannot be negative.');
@@ -50,6 +55,24 @@ final readonly class ProfileData
             'videos_count' => $this->videosCount,
             'is_verified' => $this->isVerified,
             'joined_at' => $this->joinedAt,
+            'upstream_id' => $this->upstreamId,
+            'extra' => $this->extra() === [] ? null : json_encode($this->extra()),
+        ], fn ($value) => $value !== null);
+    }
+
+    /**
+     * The allow-listed extras kept in profiles.extra (JSON). Anything else in
+     * the payload is deliberately not stored, and the raw body never is.
+     *
+     * @return array<string, int|bool|string>
+     */
+    public function extra(): array
+    {
+        return array_filter([
+            'medias_count' => $this->mediasCount,
+            'favorites_count' => $this->favoritesCount,
+            'is_performer' => $this->isPerformer,
+            'last_seen_at' => $this->lastSeenAt?->toIso8601String(),
         ], fn ($value) => $value !== null);
     }
 }

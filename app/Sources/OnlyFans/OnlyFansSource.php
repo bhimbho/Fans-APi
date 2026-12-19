@@ -7,8 +7,10 @@ use App\Contracts\RequestSigner;
 use App\Data\FetchResponse;
 use App\Parsing\ProfileResponseParser;
 use Closure;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Factory as HttpFactory;
 use Psr\Http\Message\StreamInterface;
+use RuntimeException;
 
 /**
  * Fetches a public profile from the real OnlyFans API as a signed guest
@@ -91,19 +93,30 @@ final class OnlyFansSource implements ProfileSource
         return new FetchResponse($status, $body, $durationMs, $kept, $observedRevision);
     }
 
+    /**
+     * Reads at most the parser's cap + 1 byte. The body is streamed, so the
+     * connection can still fail here, after the request "succeeded": that is a
+     * transport failure like any other (ConnectionException → timeout policy,
+     * attempt recorded). The stream is always closed.
+     */
     private function readCapped(StreamInterface $stream): string
     {
         $limit = ProfileResponseParser::MAX_BODY_BYTES + 1;
         $body = '';
 
-        while (! $stream->eof() && strlen($body) < $limit) {
-            $chunk = $stream->read(min(self::CHUNK_BYTES, $limit - strlen($body)));
-            if ($chunk === '') {
-                break;
+        try {
+            while (! $stream->eof() && strlen($body) < $limit) {
+                $chunk = $stream->read(min(self::CHUNK_BYTES, $limit - strlen($body)));
+                if ($chunk === '') {
+                    break;
+                }
+                $body .= $chunk;
             }
-            $body .= $chunk;
+        } catch (RuntimeException $e) {
+            throw new ConnectionException('reading the response body failed: '.$e->getMessage(), 0, $e);
+        } finally {
+            $stream->close();
         }
-        $stream->close();
 
         return $body;
     }

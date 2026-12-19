@@ -17,7 +17,7 @@ Decisions I made, several of them overriding the AI's first approach:
 
 ## What was checked, and how
 
-- **Behaviour.** Every requirement has a test (259 in total). The broken handler's behaviour is pinned by characterization tests that pass against it. The correct behaviour is pinned by a regression suite that fails on the broken handler and passes on the fix.
+- **Behaviour.** Every requirement has a test (281 in total). The broken handler's behaviour is pinned by characterization tests that pass against it. The correct behaviour is pinned by a regression suite that fails on the broken handler and passes on the fix.
 - **Real runs, not just tests.** Several bugs only appeared under real Horizon workers, real Redis and real timing, so each claim in the README is backed by a run whose output is saved in `evidence/`:
   - the before/after workload
   - a `kill -9` crash replay
@@ -41,7 +41,7 @@ These are real mistakes from this task: the AI's, or the first version of a desi
 6. **Horizon started 1 worker instead of 4.** With `balance=false`, Horizon still autoscales from `minProcesses`, so min and max are now pinned to 4.
 7. **A workload-report test fixture that was silently wrong:** `created_at` isn't fillable, so every timing came out as 0.
 8. **A misleading headline metric.** The queue-wide "oldest waiting job" got *worse* under the fix. Per-account ages were added, and they showed the fix working.
-9. **The per-account worker cap was throttling the healthy account itself.** Jobs were put back for 1–3s while a fetch takes 30ms. The workload numbers exposed it, and it now waits briefly for a slot.
+9. **The per-account worker cap was throttling the healthy account itself.** Jobs were put back for 1–3s while a fetch takes 30ms. The workload numbers exposed it. My fix, waiting up to 2s for a slot, was itself wrong; see item 16.
 10. **A crash could lose the record of a successful write.** The `kill -9` demo showed a `duplicate` row with no `success` row before it. The profile write and its attempt row now commit in one transaction.
 11. **`range(1, 0)` returns `[1, 0]` in PHP,** so asking for 0 profiles created some.
 12. **The fix alone couldn't recover the data.** The legacy handler stored likes 0 *at revision 11*, so the fixed handler treated revision 11 as a duplicate. The tests never showed this, because each workload starts from revision 10. It was found while writing the recovery section, confirmed with a test, and solved with `profiles:repair`, which was then verified end to end.
@@ -54,9 +54,23 @@ These are real mistakes from this task: the AI's, or the first version of a desi
     - that a 30s HTTP timeout exceeds the 60s `retry_after` (it's the in-job retries that do)
     - a setup command naming a Docker image (`laravelsail/php85-composer`) that doesn't exist
 
+16. **Nine correctness bugs found by a second outside review (of commit 1df6531).** Each was fixed test-first: a failing test came first, and the old code turned it red.
+    - **Repair overwrote real zeros.** `profiles:repair` treated every legacy zero as damage and restored old likes. An explicit 0 is valid data. Repair now acts only on evidence: an error status is certain damage, while an HTTP 200 zero is re-checked against the upstream, with the data left as it is.
+    - **Repair left abandoned claims in place,** so those profiles were never dispatched again. It now clears a claim when no job holds the profile's unique lock.
+    - **A body that failed mid-stream skipped the retry and record path.** It is now a `ConnectionException` (timeout, retried, attempt recorded), and the stream is always closed.
+    - **The slot-wait blocked workers.** With slow requests, the healthy account waited 20s behind the busy one. A job that finds no slot is now released at once, and the workers' idle sleep went from 3s to 0.5s. Measured before and after in `evidence/fairness-*.txt`.
+    - **Cooldown race:** reading and then setting the cooldown's TTL let two workers shorten each other's cooldown. It is now one Lua script.
+    - **The retry cap skipped account protection:** a 429 or 401 on a job's last attempt didn't cool down or pause the account.
+    - **Old workload reports mixed runs,** because the next run replaces the accounts. Reports are now stored when a run finishes.
+    - **`$e->reason` was used as a property** where it's a method, so the diagnostic printed nothing useful.
+    - **A nested `profile.username` wasn't checked** against the requested user.
+    - The same review asked for full field coverage, live setup instructions, and plain statements of the live limits: one shared identity, and fetch time as the revision. These are now in the README.
+17. **A test I wrote that couldn't fail.** The fork-based cooldown race test passed on the old code too. I kept it as a stress check and added a deterministic one, which asserts the cooldown is exactly one Redis command (`eval`).
+
 ## What was not verified
 
+- Live account isolation: on the real API every account shares one identity, so per-account protection is only proven on the fake upstream.
 - Crashes other than `kill -9` between the write and the acknowledgement: a crash mid-transaction, a network split from Redis, Redis failover, and real out-of-memory kills.
 - Performance beyond one laptop with 4 workers. The 50M/day section is reasoned, not load-tested.
-- The real API beyond two single guest requests for one profile. I didn't test rate limits, signing-rule rotation, or logged-in sessions.
+- The real API beyond three single guest requests for one profile. I didn't test rate limits, signing-rule rotation, or logged-in sessions.
 - The AI-drafted prose in `README.md`, `PLAN.md` and this file was checked against the code and the evidence files. Any number not backed by a file in `evidence/` should be treated as an estimate. That applies mainly to the scaling section.

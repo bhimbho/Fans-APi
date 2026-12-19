@@ -38,9 +38,6 @@ return [
     // Redis funnel per account: a slot is held at most this long if a worker dies.
     'concurrency' => [
         'slot_seconds' => 60,
-        // Poll for a free slot before releasing the job for 1–3s. Laravel's
-        // limiter counts whole seconds, so 2 means a wait of 1–2s.
-        'wait_seconds' => (int) env('REFRESH_CONCURRENCY_WAIT_SECONDS', 2),
     ],
 
     'retry' => [

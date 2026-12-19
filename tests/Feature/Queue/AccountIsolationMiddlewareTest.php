@@ -106,27 +106,26 @@ class AccountIsolationMiddlewareTest extends TestCase
 
         $this->assertFalse($this->ran);
         $this->assertTrue($this->job->job->isReleased());
-        $this->assertGreaterThanOrEqual(1, $this->job->job->releaseDelay);
-        $this->assertLessThanOrEqual(3, $this->job->job->releaseDelay);
+        $this->assertSame(1, $this->job->job->releaseDelay);
         $this->assertSame(1, $this->throttle()->deferrals($this->account->id));
     }
 
     #[Test]
-    public function a_job_waits_briefly_for_a_slot_before_it_is_deferred(): void
+    public function a_job_that_finds_no_slot_is_released_at_once_and_never_holds_the_worker(): void
     {
-        // Jobs take ~30ms, so a slot usually frees within one poll. Releasing at
-        // once costs the job 1–3s in the delayed set instead.
-        config(['refresh.concurrency.wait_seconds' => 2]); // the limiter counts whole seconds: 2 means 1–2s
+        // A worker that waits for a busy account's slot is a worker the other
+        // accounts can't use: with slow requests that is head-of-line blocking.
         $started = hrtime(true);
 
         Redis::funnel("account:{$this->account->id}:funnel")->limit(1)->releaseAfter(60)->block(0)->then(function () {
             $this->app->make(AccountConcurrencyLimit::class)->handle($this->job, $this->next());
         });
 
-        $waitedMs = (hrtime(true) - $started) / 1e6;
-        $this->assertGreaterThanOrEqual(900, $waitedMs, 'polled for the slot before giving up');
-        $this->assertLessThan(3000, $waitedMs);
+        $this->assertLessThan(200, (hrtime(true) - $started) / 1e6, 'no waiting for the slot');
         $this->assertTrue($this->job->job->isReleased());
+        // The Redis queue rounds availability to whole seconds, so 1 means "from
+        // the next second on": 0–1s. Slots free as fast as requests finish.
+        $this->assertSame(1, $this->job->job->releaseDelay, 'the shortest delay the queue has');
     }
 
     #[Test]

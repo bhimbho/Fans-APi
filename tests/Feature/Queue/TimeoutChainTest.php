@@ -76,4 +76,12 @@ class TimeoutChainTest extends TestCase
     {
         $this->assertSame(['refresh', 'refresh-workload'], $this->supervisor()['queue']);
     }
+
+    #[Test]
+    public function an_idle_worker_looks_again_sooner_than_a_deferred_job_comes_back(): void
+    {
+        // Deferred jobs come back within 1s. A worker that found the queue empty
+        // and sleeps the default 3s would leave them sitting there.
+        $this->assertLessThanOrEqual(0.5, $this->supervisor()['sleep'] ?? 3);
+    }
 }

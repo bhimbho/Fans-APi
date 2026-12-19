@@ -25,6 +25,8 @@ final readonly class WorkloadSettings
         public int $rateLimitSeconds = 10,
         public int $busyConcurrency = 2,
         public int $healthyConcurrency = 2,
+        // Fairness case: every busy-account response takes this long (0 = fast).
+        public int $busyDelayMs = 0,
     ) {}
 
     /** @return array<string, int|string> */
@@ -37,6 +39,7 @@ final readonly class WorkloadSettings
             'rate_limit_seconds' => $this->rateLimitSeconds,
             'busy_concurrency' => $this->busyConcurrency,
             'healthy_concurrency' => $this->healthyConcurrency,
+            'busy_delay_ms' => $this->busyDelayMs,
         ];
     }
 }

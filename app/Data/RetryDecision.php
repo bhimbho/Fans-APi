@@ -34,6 +34,12 @@ final readonly class RetryDecision
         return new self(self::PAUSE_ACCOUNT, $reason, $delaySeconds, accountPauseSeconds: $pauseSeconds);
     }
 
+    /** The same account protection (cooldown, pause), but the job is failed instead of released. */
+    public function butFail(string $reason): self
+    {
+        return new self(self::FAIL, $reason, 0, $this->accountCooldownSeconds, $this->accountPauseSeconds);
+    }
+
     /** @return array<string, int|string> */
     public function toLogContext(): array
     {

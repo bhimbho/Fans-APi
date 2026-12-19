@@ -143,4 +143,35 @@ class WorkloadReporterTest extends TestCase
         $this->assertStringContainsString('claimed', $text);
         $this->assertStringContainsString('oldest waiting job', $text);
     }
+
+    #[Test]
+    public function a_finished_run_keeps_its_own_report_after_the_next_run_replaces_the_accounts(): void
+    {
+        $b1 = $this->busy->profiles()->orderBy('id')->first();
+        $this->attempt($b1, RefreshOutcome::Success, 3, 121000);
+        $b1->update(['likes' => 121000, 'revision' => 11]);
+        $this->app->make(WorkloadReporter::class)->finish($this->run);
+
+        $runB = $this->app->make(PrepareWorkload::class)(new WorkloadSettings('legacy', busyProfiles: 5, healthyProfiles: 1));
+
+        $this->artisan('workload:report', ['run' => $this->run->id])
+            ->expectsOutputToContain($this->run->id)
+            ->expectsOutputToContain('successes verified in database   1')
+            ->expectsOutputToContain('profiles                         2')
+            ->assertSuccessful();
+        $this->artisan('workload:report')
+            ->expectsOutputToContain($runB->id)
+            ->expectsOutputToContain('profiles                         5')
+            ->assertSuccessful();
+    }
+
+    #[Test]
+    public function an_unfinished_run_that_was_replaced_has_no_report_rather_than_a_wrong_one(): void
+    {
+        $this->app->make(PrepareWorkload::class)(new WorkloadSettings('fixed', busyProfiles: 1, healthyProfiles: 1));
+
+        $this->artisan('workload:report', ['run' => $this->run->id])
+            ->expectsOutputToContain('replaced')
+            ->assertFailed();
+    }
 }

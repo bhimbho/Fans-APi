@@ -9,7 +9,7 @@ class WorkloadRun extends Model
 {
     use HasUlids;
 
-    protected $fillable = ['mode', 'settings', 'started_at', 'finished_at'];
+    protected $fillable = ['mode', 'settings', 'started_at', 'finished_at', 'report'];
 
     protected function casts(): array
     {

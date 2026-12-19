@@ -49,7 +49,7 @@ class FetchLiveProfileCommand extends Command
         try {
             $data = $parser->parse($response, $username);
         } catch (UpstreamException $e) {
-            $this->error('invalid profile: '.$e->reason);
+            $this->error("invalid profile ({$e->kind()->value}): {$e->getMessage()}");
 
             return self::FAILURE;
         }

@@ -12,15 +12,16 @@ use Illuminate\Support\Facades\Log;
 /**
  * Caps how many workers one account can occupy (accounts.max_concurrency),
  * with a Redis funnel shared by all workers. One busy account can then never
- * take every worker; the others keep moving. A job that finds no free slot
- * polls for one for up to wait_seconds (jobs take ~30ms, so one usually frees
- * within a poll), then is released for 1–3s. The wait is bounded and short:
- * it holds a worker, which is what the limit exists to protect.
+ * take every worker; the others keep moving.
+ *
+ * A job that finds no free slot is released at once, never held waiting: a
+ * worker waiting on a busy account's slot is a worker no other account can
+ * use (head-of-line blocking; evidence/fairness-*.txt). It is released for
+ * 1s, the Redis queue's smallest delay; availability is truncated to whole
+ * seconds, so it is back within 0–1s.
  */
 final readonly class AccountConcurrencyLimit
 {
-    private const int POLL_MS = 100;
-
     public function __construct(
         private RedisFactory $redis,
         private AccountThrottle $throttle,
@@ -35,14 +36,13 @@ final readonly class AccountConcurrencyLimit
             ->funnel("account:{$job->accountId}:funnel")
             ->limit(max(1, $limit))
             ->releaseAfter((int) config('refresh.concurrency.slot_seconds'))
-            ->block((int) config('refresh.concurrency.wait_seconds', 0))
-            ->sleep(self::POLL_MS)
+            ->block(0)
             ->then(
                 function () use ($job, $next, &$result) {
                     $result = $next($job);
                 },
                 function () use ($job, $limit) {
-                    $delay = random_int(1, 3);
+                    $delay = 1; // the queue truncates to whole seconds, so this is 0–1s
                     $this->throttle->recordDeferral($job->accountId);
                     Log::channel('refresh')->info('refresh.deferred', [
                         'reason' => 'account_concurrency',

@@ -121,4 +121,22 @@ class RetryPolicyTest extends TestCase
         $this->assertNotSame('', $this->policy()->decide(new RateLimited('HTTP 429'), 1)->reason);
         $this->assertNotSame('', $this->policy()->decide(new MalformedResponse('missing likes', 200), 1)->reason);
     }
+
+    #[Test]
+    public function a_rate_limit_on_the_last_attempt_still_cools_the_account(): void
+    {
+        $decision = $this->policy()->decide(new RateLimited('HTTP 429', retryAfterSeconds: 45), upstreamAttempts: 5);
+
+        $this->assertSame(RetryDecision::FAIL, $decision->action, 'this job is out of attempts');
+        $this->assertSame(45, $decision->accountCooldownSeconds, 'but the account is still rate limited for its other profiles');
+    }
+
+    #[Test]
+    public function an_unauthorized_response_on_the_last_attempt_still_pauses_the_account(): void
+    {
+        $decision = $this->policy()->decide(new AccountUnauthorized('HTTP 401', 401), upstreamAttempts: 5);
+
+        $this->assertSame(RetryDecision::FAIL, $decision->action);
+        $this->assertSame(600, $decision->accountPauseSeconds);
+    }
 }

@@ -48,11 +48,7 @@ final readonly class RetryPolicy
             return RetryDecision::fail("{$kind->value} is not retryable");
         }
 
-        if ($upstreamAttempts >= $this->maxUpstreamAttempts) {
-            return RetryDecision::fail("gave up after {$upstreamAttempts} upstream attempts");
-        }
-
-        return match ($kind) {
+        $decision = match ($kind) {
             FailureKind::RateLimited => $this->rateLimited($e, $upstreamAttempts),
             FailureKind::Unauthorized => RetryDecision::pauseAccount(
                 $this->pauseSeconds,
@@ -64,6 +60,14 @@ final readonly class RetryPolicy
                 "{$kind->value}: backoff with full jitter",
             ),
         };
+
+        // Out of attempts: this job stops, but the account protection still
+        // applies, because the account's other profiles would hit the same limit.
+        if ($upstreamAttempts >= $this->maxUpstreamAttempts) {
+            return $decision->butFail("gave up after {$upstreamAttempts} upstream attempts");
+        }
+
+        return $decision;
     }
 
     private function rateLimited(UpstreamException $e, int $attempt): RetryDecision

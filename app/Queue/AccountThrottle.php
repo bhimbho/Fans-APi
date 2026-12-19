@@ -16,6 +16,14 @@ use Illuminate\Redis\Connections\Connection;
  */
 final readonly class AccountThrottle
 {
+    /** Set the key to expire in ARGV[1] ms, unless it already outlives that. */
+    private const string EXTEND_COOLDOWN = <<<'LUA'
+        if redis.call('PTTL', KEYS[1]) < tonumber(ARGV[1]) then
+            return redis.call('SET', KEYS[1], '1', 'PX', ARGV[1])
+        end
+        return 0
+        LUA;
+
     public function __construct(private RedisFactory $redis) {}
 
     /** Starts or extends a cooldown. A shorter one never cuts a longer one short. */
@@ -25,12 +33,9 @@ final readonly class AccountThrottle
             return;
         }
 
-        $key = $this->cooldownKey($accountId);
-        $remainingMs = (int) $this->connection()->pttl($key);
-
-        if ($remainingMs < $seconds * 1000) {
-            $this->connection()->set($key, '1', 'EX', $seconds);
-        }
+        // One EVAL, so two workers can't both read the old TTL and have the
+        // shorter write land last.
+        $this->connection()->eval(self::EXTEND_COOLDOWN, 1, $this->cooldownKey($accountId), $seconds * 1000);
     }
 
     public function cooldownRemaining(int $accountId): int

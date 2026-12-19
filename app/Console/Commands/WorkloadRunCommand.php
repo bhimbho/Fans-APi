@@ -18,7 +18,8 @@ use Illuminate\Support\Sleep;
     {--mode=fixed : legacy or fixed; must match the handler the Horizon workers run}
     {--busy=30 : profiles on the rate-limited account}
     {--healthy=15 : profiles on the healthy account}
-    {--rate-limit-seconds=10 : how long the busy account gets 429s}
+    {--rate-limit-seconds=10 : how long the busy account gets 429s (0 = none)}
+    {--busy-delay-ms=0 : make every busy-account response this slow (fairness case)}
     {--timeout=300 : stop sampling after this many seconds}
     {--no-wait : seed and dispatch only, do not sample or report}')]
 #[Description('Run the repeatable two-account workload and report before/after metrics')]
@@ -76,6 +77,7 @@ class WorkloadRunCommand extends Command
             busyProfiles: (int) $this->option('busy'),
             healthyProfiles: (int) $this->option('healthy'),
             rateLimitSeconds: (int) $this->option('rate-limit-seconds'),
+            busyDelayMs: (int) $this->option('busy-delay-ms'),
         ));
 
         $count = $dispatch(
@@ -108,9 +110,9 @@ class WorkloadRunCommand extends Command
             $this->warn('Timed out before the queue drained; the report covers what finished.');
         }
 
-        $run->update(['finished_at' => now()]);
+        $report = $reporter->finish($run);
         $this->newLine();
-        $this->line($reporter->build($run->fresh())->toText());
+        $this->line($report->toText());
 
         return self::SUCCESS;
     }

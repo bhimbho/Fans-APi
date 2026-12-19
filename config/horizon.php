@@ -211,6 +211,8 @@ return [
             'maxTime' => 0,
             'maxJobs' => 1000,
             'memory' => 128,
+            // Deferred jobs come back within 1s; an idle worker must look again sooner.
+            'sleep' => 0.5,
             'tries' => 0,
             'timeout' => 20,
             'nice' => 0,

@@ -26,9 +26,13 @@ class RepairProfilesCommand extends Command
         $result = $repair($since, (bool) $this->option('apply'));
 
         $this->line(sprintf(
-            '%d profile(s) zeroed by the legacy handler since %s: %d restored from attempt history, %d reset for re-fetch.',
-            $result->damaged, $since->toIso8601String(), $result->restored, $result->resetForRefetch,
+            '%d profile(s) zeroed by the legacy handler since %s:',
+            $result->damaged, $since->toIso8601String(),
         ));
+        $this->line(sprintf('  %d from error responses, restored from attempt history', $result->restored));
+        $this->line(sprintf('  %d from error responses with no history, revision cleared', $result->resetForRefetch));
+        $this->line(sprintf('  %d zeros from HTTP 200 (may be real): data kept, one validated re-fetch allowed', $result->revalidate));
+        $this->line(sprintf('  %d abandoned pending claims cleared', $result->claimsCleared));
         $this->line($result->applied
             ? 'Applied. They are due now: the next profiles:dispatch-due re-fetches them.'
             : 'This was a dry run; nothing changed. Re-run with --apply.');

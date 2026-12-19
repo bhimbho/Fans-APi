@@ -209,4 +209,40 @@ class RefreshProfileJobRetryTest extends TestCase
 
         $this->assertSame([], (new RefreshProfileJob(1, 1))->middleware());
     }
+
+    #[Test]
+    public function a_job_that_gives_up_on_a_rate_limit_still_cools_its_account(): void
+    {
+        foreach (range(1, 4) as $n) {
+            RefreshAttempt::query()->create([
+                'profile_id' => $this->profile->id, 'account_id' => $this->profile->account_id,
+                'job_uuid' => 'job-uuid-1', 'job_attempt' => $n, 'attempt_no' => 1, 'handler' => 'fixed',
+                'outcome' => RefreshOutcome::RateLimited, 'http_status' => 429, 'duration_ms' => 3,
+            ]);
+        }
+        $this->fakeUpstream('madison420ivy', [[429, '']]);
+
+        $job = $this->handle($this->job(attempts: 9));
+
+        $this->assertTrue($job->job->hasFailed());
+        $this->assertGreaterThan(0, $this->throttle()->cooldownRemaining($this->profile->account_id));
+    }
+
+    #[Test]
+    public function a_job_that_gives_up_on_unauthorized_still_pauses_its_account(): void
+    {
+        foreach (range(1, 4) as $n) {
+            RefreshAttempt::query()->create([
+                'profile_id' => $this->profile->id, 'account_id' => $this->profile->account_id,
+                'job_uuid' => 'job-uuid-1', 'job_attempt' => $n, 'attempt_no' => 1, 'handler' => 'fixed',
+                'outcome' => RefreshOutcome::ServerError, 'http_status' => 500, 'duration_ms' => 3,
+            ]);
+        }
+        $this->fakeUpstream('madison420ivy', [[401, '']]);
+
+        $job = $this->handle($this->job(attempts: 9));
+
+        $this->assertTrue($job->job->hasFailed());
+        $this->assertGreaterThan(0, $this->throttle()->pausedRemaining($this->profile->account_id));
+    }
 }

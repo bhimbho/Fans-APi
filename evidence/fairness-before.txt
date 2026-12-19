@@ -1,0 +1,89 @@
+# Fairness, BEFORE: the account funnel blocks a worker up to refresh.concurrency.wait_seconds=2 for a slot
+# busy: 30 profiles, every response 3000 ms, no 429s; healthy: 15 fast profiles queued behind; 4 workers, max_concurrency 2 each
+Dispatched 45 profile refreshes for run 01ma6vefvnnd05zd04a8qfqq3b (fixed).
+ waiting 41 delayed 0 (due 0) running 4 oldest waiting 1s
+ waiting 41 delayed 0 (due 0) running 4 oldest waiting 2s
+ waiting 39 delayed 2 (due 0) running 4 oldest waiting 3.1s
+ waiting 39 delayed 2 (due 1) running 4 oldest waiting 4.1s
+ waiting 38 delayed 1 (due 0) running 4 oldest waiting 5.1s
+ waiting 37 delayed 2 (due 0) running 4 oldest waiting 6.1s
+ waiting 37 delayed 2 (due 1) running 4 oldest waiting 7.1s
+ waiting 34 delayed 3 (due 0) running 4 oldest waiting 8.1s
+ waiting 34 delayed 3 (due 1) running 4 oldest waiting 9.1s
+ waiting 34 delayed 3 (due 0) running 4 oldest waiting 10.1s
+ waiting 32 delayed 3 (due 1) running 4 oldest waiting 11.1s
+ waiting 33 delayed 2 (due 0) running 4 oldest waiting 12.1s
+ waiting 33 delayed 2 (due 1) running 4 oldest waiting 13.2s
+ waiting 30 delayed 3 (due 0) running 4 oldest waiting 14.2s
+ waiting 30 delayed 3 (due 1) running 4 oldest waiting 15.2s
+ waiting 31 delayed 2 (due 0) running 4 oldest waiting 16.2s
+ waiting 29 delayed 2 (due 0) running 4 oldest waiting 17.2s
+ waiting 28 delayed 3 (due 0) running 4 oldest waiting 18.2s
+ waiting 28 delayed 3 (due 2) running 4 oldest waiting 19.2s
+ waiting 12 delayed 2 (due 0) running 4 oldest waiting 20.2s
+ waiting 12 delayed 2 (due 2) running 4 oldest waiting 21.2s
+ waiting 12 delayed 2 (due 0) running 4 oldest waiting 22.2s
+ waiting 10 delayed 2 (due 0) running 4 oldest waiting 23.2s
+ waiting 9 delayed 3 (due 0) running 4 oldest waiting 24.2s
+ waiting 9 delayed 3 (due 3) running 4 oldest waiting 25.2s
+ waiting 8 delayed 2 (due 0) running 4 oldest waiting 26.3s
+ waiting 8 delayed 2 (due 1) running 4 oldest waiting 27.3s
+ waiting 7 delayed 3 (due 0) running 4 oldest waiting 28.3s
+ waiting 7 delayed 1 (due 0) running 4 oldest waiting 29.3s
+ waiting 5 delayed 3 (due 0) running 4 oldest waiting 30.3s
+ waiting 5 delayed 3 (due 1) running 4 oldest waiting 31.3s
+ waiting 2 delayed 4 (due 0) running 4 oldest waiting 32.3s
+ waiting 2 delayed 4 (due 3) running 4 oldest waiting 33.3s
+ waiting 3 delayed 3 (due 0) running 4 oldest waiting 34.3s
+ waiting 3 delayed 1 (due 0) running 4 oldest waiting 35.3s
+ waiting 1 delayed 3 (due 0) running 4 oldest waiting 36.3s
+ waiting 1 delayed 3 (due 2) running 4 oldest waiting 37.3s
+ waiting 0 delayed 3 (due 0) running 3 oldest waiting -
+ waiting 0 delayed 3 (due 2) running 3 oldest waiting 39.4s
+ waiting 1 delayed 2 (due 0) running 3 oldest waiting 40.4s
+ waiting 0 delayed 1 (due 0) running 3 oldest waiting -
+ waiting 0 delayed 2 (due 0) running 2 oldest waiting -
+ waiting 0 delayed 2 (due 1) running 2 oldest waiting 43.4s
+ waiting 1 delayed 0 (due 0) running 3 oldest waiting 44.4s
+ waiting 0 delayed 0 (due 0) running 2 oldest waiting -
+ waiting 0 delayed 0 (due 0) running 2 oldest waiting -
+ waiting 0 delayed 0 (due 0) running 2 oldest waiting -
+ waiting 0 delayed 0 (due 0) running 0 oldest waiting -
+ waiting 0 delayed 0 (due 0) running 0 oldest waiting -
+ waiting 0 delayed 0 (due 0) running 0 oldest waiting -
+
+Workload run 01ma6vefvnnd05zd04a8qfqq3b (mode: fixed)
+started 2026-12-19 09:52:06.000, finished 2026-12-19 09:52:57.000
+settings: {"mode":"fixed","busy_delay_ms":3000,"busy_profiles":30,"busy_concurrency":2,"healthy_profiles":15,"rate_limit_seconds":0,"healthy_concurrency":2}
+workload-busy
+ profiles 30
+ successes claimed by handler 30
+ successes verified in database 30
+ profiles zeroed (likes = 0) 0
+ upstream attempts 30
+ attempts per verified success 1.00
+ deferrals (no upstream call) 38
+ first / last verified success 4.0 s / 48.0 s
+ max oldest waiting job age 44.4 s
+ peak worker memory 41.7 MB
+ outcomes success=30
+workload-healthy
+ profiles 15
+ successes claimed by handler 15
+ successes verified in database 15
+ profiles zeroed (likes = 0) 0
+ upstream attempts 15
+ attempts per verified success 1.00
+ deferrals (no upstream call) 0
+ first / last verified success 20.0 s / 20.0 s
+ max oldest waiting job age 19.2 s
+ peak worker memory 41.6 MB
+ outcomes success=15
+queue
+ samples 50
+ max waiting jobs 41
+ max oldest waiting job age 44.4 s (any account)
+data
+ duplicate profiles 0
+ still at last valid state 0 (120000 likes, rev 10)
+

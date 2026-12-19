@@ -115,4 +115,21 @@ class PrepareWorkloadTest extends TestCase
 
         $this->assertSame(['workload-healthy-1'], Profile::query()->pluck('username')->all());
     }
+
+    #[Test]
+    public function the_busy_account_can_be_slow_instead_of_rate_limited(): void
+    {
+        // The fairness case: a backlog of slow requests on one account, healthy work behind it.
+        $this->app->make(PrepareWorkload::class)(new WorkloadSettings(
+            mode: 'fixed', busyProfiles: 1, healthyProfiles: 1, rateLimitSeconds: 0, busyDelayMs: 1500,
+        ));
+
+        $started = hrtime(true);
+        $this->get('/fake-upstream/users/workload-busy-1')->assertOk()->assertJsonPath('revision', 11);
+        $this->assertGreaterThanOrEqual(1400, (hrtime(true) - $started) / 1e6, 'no 429 window, just slow');
+
+        $started = hrtime(true);
+        $this->get('/fake-upstream/users/workload-healthy-1')->assertOk();
+        $this->assertLessThan(500, (hrtime(true) - $started) / 1e6, 'the healthy account stays fast');
+    }
 }

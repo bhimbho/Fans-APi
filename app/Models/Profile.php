@@ -22,7 +22,7 @@ class Profile extends Model
     use Searchable;
 
     protected $fillable = [
-        'account_id', 'username', 'name', 'about', 'avatar_url', 'header_url',
+        'account_id', 'username', 'upstream_id', 'name', 'about', 'avatar_url', 'header_url',
         'posts_count', 'photos_count', 'videos_count', 'likes', 'is_verified',
         'joined_at', 'extra', 'revision', 'last_attempt_at', 'last_success_at',
         'last_failure_at', 'last_failure_reason', 'consecutive_failures',
@@ -32,6 +32,7 @@ class Profile extends Model
     protected function casts(): array
     {
         return [
+            'upstream_id' => 'integer',
             'posts_count' => 'integer',
             'photos_count' => 'integer',
             'videos_count' => 'integer',

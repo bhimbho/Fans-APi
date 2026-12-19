@@ -130,7 +130,7 @@ class RefreshProfileJob implements ShouldBeUnique, ShouldQueue
 
         $throttle->coolDown($this->accountId, $decision->accountCooldownSeconds);
 
-        if ($decision->action === RetryDecision::PAUSE_ACCOUNT) {
+        if ($decision->accountPauseSeconds > 0) {
             $throttle->pause($this->accountId, $decision->accountPauseSeconds, $e->reason());
         }
 

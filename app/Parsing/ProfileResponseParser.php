@@ -86,13 +86,20 @@ final readonly class ProfileResponseParser
         }
     }
 
-    /** @param  array<string, mixed>  $payload */
+    /**
+     * Every place a supported format names the user must name the one asked
+     * for: the top level, and the nested profile the new format reads from.
+     *
+     * @param  array<string, mixed>  $payload
+     */
     private function assertUsername(array $payload, string $username): void
     {
-        $reported = $payload['username'] ?? null;
+        $reported = [$payload['username'] ?? null, is_array($payload['profile'] ?? null) ? ($payload['profile']['username'] ?? null) : null];
 
-        if (is_string($reported) && strcasecmp($reported, $username) !== 0) {
-            throw new MalformedResponse("username mismatch: asked for {$username}, got {$reported}", 200);
+        foreach ($reported as $name) {
+            if ($name !== null && (! is_string($name) || strcasecmp($name, $username) !== 0)) {
+                throw new MalformedResponse('username mismatch: asked for '.$username.', got '.(is_string($name) ? $name : get_debug_type($name)), 200);
+            }
         }
     }
 
@@ -153,6 +160,11 @@ final readonly class ProfileResponseParser
             'videosCount' => $count('videosCount'),
             'isVerified' => is_bool($fields['isVerified'] ?? null) ? $fields['isVerified'] : null,
             'joinedAt' => $this->date($string('joinDate')),
+            'upstreamId' => is_int($fields['id'] ?? null) && $fields['id'] > 0 ? $fields['id'] : null,
+            'mediasCount' => $count('mediasCount'),
+            'favoritesCount' => $count('favoritesCount'),
+            'isPerformer' => is_bool($fields['isPerformer'] ?? null) ? $fields['isPerformer'] : null,
+            'lastSeenAt' => $this->date($string('lastSeen')),
         ];
     }
 

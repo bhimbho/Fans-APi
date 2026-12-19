@@ -16,7 +16,7 @@ class WorkloadReportCommand extends Command
     {
         $run = $this->argument('run')
             ? WorkloadRun::query()->find($this->argument('run'))
-            : WorkloadRun::query()->latest('started_at')->first();
+            : WorkloadRun::query()->latest('started_at')->latest('id')->first();
 
         if ($run === null) {
             $this->error('No workload run found. Start one with: php artisan workload:run');
@@ -24,7 +24,15 @@ class WorkloadReportCommand extends Command
             return self::FAILURE;
         }
 
-        $this->line($reporter->build($run)->toText());
+        $text = $reporter->reportFor($run);
+
+        if ($text === null) {
+            $this->error("Run {$run->id} never finished and its accounts were replaced by a later run, so it has no report.");
+
+            return self::FAILURE;
+        }
+
+        $this->line($text);
 
         return self::SUCCESS;
     }
