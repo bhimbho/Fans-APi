@@ -178,6 +178,13 @@ RefreshProfileJob  (tries = 0, retryUntil = +15 min; limit enforced on upstream 
 - **Likes for the real source:** `OnlyFansFormat` maps `favoritedCount` to `likes`, and maps the other profile fields.
 - If the spike succeeds, build `OnlyFansSource` fully in step 7. If it's blocked, step 7 builds the adapter against a saved, redacted real response shape and documents the block.
 
+**Done: the spike succeeded.** Details are in `evidence/live-fetch.md`.
+- Unsigned requests get `400 "Something went wrong"`. The HTML page has no data.
+- Signed guest requests (`user-id: 0`) using the published rules get `200` with a 3,990-byte profile. The likes field is `favoritedCount`, and there's no `revision`.
+- Built test-first: `Contracts\RequestSigner`, `Data\SignedHeaders`, `Sources\OnlyFans\{SigningRules, DynamicRulesSigner}`. The tests check the PHP signer against vectors from the Python spike signer that got the `200` responses (`evidence/step2-red.txt`: 23 failing, `evidence/step2-green.txt`: 23 passing).
+- The rules file is loaded from `ONLYFANS_RULES_PATH`, is gitignored and is never committed. The signer is bound lazily in `AppServiceProvider`.
+- Still to do in step 7: the `OnlyFansSource` adapter. It needs an `x-bc` value for each session, the session cookie from `/init`, the 1 MB body cap, mapping the unsigned-rejection `400` to `unauthorized`, and one live fetch from PHP.
+
 ### 3. Reproduce with the broken handler (20 min): its own commit
 - The broken code path (`REFRESH_HANDLER=legacy`) is the broken data handling plus the naive queue behaviour, so the "before" run shows **both** halves of the incident:
   - Data: reads top-level `likes`, defaulting to `0`; always records `success`; overwrites the stored data and revision.
@@ -309,7 +316,7 @@ Steps 4 and 6 (before/after workload) are 85% of the grade and are never cut. Cu
 |---|---|---|
 | 0 Setup | 10m | ~45m (Docker, Sail, port conflicts) |
 | 1 Fake upstream | 15m | ~25m (TDD, upstream container) |
-| 2 Live-fetch spike | 20m | |
+| 2 Live-fetch spike | 20m | ~25m (spike + TDD signer) |
 | 3 Repro | 20m | |
 | 4 Data protection | 35m | |
 | 5 Queue | 30m | |
