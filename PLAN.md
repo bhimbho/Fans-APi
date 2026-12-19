@@ -299,6 +299,26 @@ RefreshProfileJob  (tries = 0, retryUntil = +15 min; limit enforced on upstream 
   - A `refresh` channel writes JSON lines with `account_id`, `profile_id`, `username`, `job_uuid`, `attempt`, `handler`, `outcome`, `http_status`, `revision`, `duration_ms`, `delay` and `peak_memory_kb`.
   - Credentials and request headers are never logged. A test checks that the credential value never appears in the log output.
 
+**Done.** Built test-first: 48 new tests were red (`evidence/step5-red.txt`), and the full suite is now **197 of 197 passing** (`evidence/step5-green.txt`).
+- Added:
+  - `Queue\RetryPolicy` (pure; randomness injectable) and `Data\RetryDecision`
+  - `Queue\AccountThrottle`: Redis cooldown that can only be extended, account pause stored on the row, per-account deferral counter
+  - Middleware `Queue\Middleware\{WithLogContext, AccountGate, AccountConcurrencyLimit}`, plus Laravel's `WithoutOverlapping`, in that order. Context comes first so deferral log lines carry the job's IDs.
+  - `RefreshProfileJob`: now carries `accountId`; `tries = 0`, `timeout = 20`, `retryUntil` 15 min; `failed()` calls `CompleteRefresh::failure`
+  - The `refresh` JSON log channel; `AttemptRecorder` logs every attempt
+- **Upstream attempts counted per job:** the number of `refresh_attempts` rows for the job's UUID, which stays the same across releases. Deferrals never write rows, so waiting never uses up the limit.
+- **Legacy mode:** the job has no middleware, and the source keeps the 30s/10s defaults, so the "before" workload in step 6 matches the original setup.
+- **Timeout chain**, pinned by `TimeoutChainTest`: HTTP 5s (connect 2s) < job 20s = Horizon `refresh-supervisor` 20s < Redis `retry_after` 60s. The overlap lock expires after 30s and the funnel slot after 60s.
+- **Horizon:** the `refresh-supervisor` is pinned to `minProcesses = maxProcesses = 4`. With `balance` off, Horizon still autoscales from the minimum (it started with 1 worker until this was fixed). The `default` queue has 1 worker.
+- **How two workers are kept off the same long-running attempt:**
+  1. `retry_after` (60s) is greater than the supervisor timeout (20s), which kills the job first, so Redis never hands out a job that's still running.
+  2. `WithoutOverlapping("profile:{id}")` stops a second job for the same profile from running alongside it. It expires after 30s, so a crashed worker's lock has gone by the time Redis re-delivers its job (60s).
+  3. If both of those were bypassed, the conditional revision write still makes a second run a harmless `duplicate`.
+- **Smoke test under real Horizon** (4 workers, real `upstream` container):
+  - account B's profile succeeded immediately while account A was getting 429s
+  - account A was released with randomized, growing account cooldowns (7s, 16s, 29s) and succeeded on attempt 4
+  - all four of A's log lines share one job UUID
+
 ### 6. Workload, crash replay and report (25 min)
 - `workload:run --mode=legacy|fixed`:
   - **Account A (busy):** 30 profile jobs. The upstream returns 429 for the first 10 seconds, then serves valid new-format responses (likes 121000, revision 11).
@@ -355,6 +375,6 @@ Steps 4 and 6 (before/after workload) are 85% of the grade and are never cut. Cu
 | 2 Live-fetch spike | 20m | ~25m (spike + TDD signer) |
 | 3 Repro | 20m | ~30m (TDD, schema, legacy handler) |
 | 4 Data protection | 35m | ~45m (TDD, 79 new tests) |
-| 5 Queue | 30m | |
+| 5 Queue | 30m | ~45m (TDD, 48 new tests, Horizon fix) |
 | 6 Workload/report | 25m | |
 | 7 Real source/docs | 25m | |

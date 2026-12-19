@@ -46,6 +46,7 @@ class DispatchDueProfilesTest extends TestCase
         $this->assertEquals(now(), $due->fresh()->refresh_pending_since);
         $this->assertNull($notDue->fresh()->refresh_pending_since);
         Queue::assertPushedOn('refresh', RefreshProfileJob::class);
+        Queue::assertPushed(RefreshProfileJob::class, fn (RefreshProfileJob $job) => $job->profileId !== $due->id || $job->accountId === $due->account_id);
     }
 
     #[Test]

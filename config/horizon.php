@@ -197,6 +197,24 @@ return [
     */
 
     'defaults' => [
+        // Profile refreshes. timeout must equal RefreshProfileJob::$timeout and
+        // stay below the Redis retry_after (TimeoutChainTest). tries 0: the
+        // job's own retryUntil and upstream-attempt limit apply.
+        'refresh-supervisor' => [
+            'connection' => 'redis',
+            'queue' => ['refresh'],
+            'balance' => false,
+            // Fixed capacity: min = max, so workload runs are repeatable.
+            'minProcesses' => 4,
+            'maxProcesses' => 4,
+            'maxTime' => 0,
+            'maxJobs' => 1000,
+            'memory' => 128,
+            'tries' => 0,
+            'timeout' => 20,
+            'nice' => 0,
+        ],
+
         'supervisor-1' => [
             'connection' => 'redis',
             'queue' => ['default'],
@@ -214,6 +232,10 @@ return [
 
     'environments' => [
         'production' => [
+            'refresh-supervisor' => [
+                'minProcesses' => 4,
+                'maxProcesses' => 4,
+            ],
             'supervisor-1' => [
                 'maxProcesses' => 10,
                 'balanceMaxShift' => 1,
@@ -222,8 +244,12 @@ return [
         ],
 
         'local' => [
+            'refresh-supervisor' => [
+                'minProcesses' => 4,
+                'maxProcesses' => 4,
+            ],
             'supervisor-1' => [
-                'maxProcesses' => 3,
+                'maxProcesses' => 1,
             ],
         ],
     ],

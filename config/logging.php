@@ -1,5 +1,6 @@
 <?php
 
+use Monolog\Formatter\JsonFormatter;
 use Monolog\Handler\NullHandler;
 use Monolog\Handler\StreamHandler;
 use Monolog\Handler\SyslogUdpHandler;
@@ -51,6 +52,17 @@ return [
     */
 
     'channels' => [
+
+        // One JSON object per line: refresh attempts, retry decisions and
+        // deferrals. Laravel Context (account, profile, job, attempt) is added
+        // to every record. Never log credentials or request headers.
+        'refresh' => [
+            'driver' => 'single',
+            'path' => storage_path('logs/refresh.log'),
+            'level' => 'info',
+            'formatter' => JsonFormatter::class,
+            'replace_placeholders' => true,
+        ],
 
         'stack' => [
             'driver' => 'stack',

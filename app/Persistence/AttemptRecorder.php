@@ -5,6 +5,7 @@ namespace App\Persistence;
 use App\Data\RefreshContext;
 use App\Enums\RefreshOutcome;
 use App\Models\RefreshAttempt;
+use Illuminate\Support\Facades\Log;
 
 /**
  * Writes one refresh_attempts row per upstream call. Shared by both handlers,
@@ -22,7 +23,7 @@ final class AttemptRecorder
         ?int $likes = null,
         ?string $error = null,
     ): RefreshAttempt {
-        return RefreshAttempt::query()->create([
+        $attempt = RefreshAttempt::query()->create([
             'profile_id' => $context->profileId,
             'account_id' => $context->accountId,
             'job_uuid' => $context->jobUuid,
@@ -37,5 +38,19 @@ final class AttemptRecorder
             'peak_memory_kb' => intdiv(memory_get_peak_usage(), 1024),
             'error' => $error,
         ]);
+
+        Log::channel('refresh')->info('refresh.attempt', [
+            ...$context->toArray(),
+            'attempt_no' => $attemptNo,
+            'outcome' => $outcome->value,
+            'http_status' => $httpStatus,
+            'revision' => $revision,
+            'likes' => $likes,
+            'duration_ms' => $durationMs,
+            'peak_memory_kb' => $attempt->peak_memory_kb,
+            'error' => $error,
+        ]);
+
+        return $attempt;
     }
 }

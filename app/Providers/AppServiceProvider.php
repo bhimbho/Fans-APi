@@ -7,6 +7,7 @@ use App\Contracts\RefreshHandler;
 use App\Contracts\RequestSigner;
 use App\FakeUpstream\Fixtures;
 use App\Parsing\ProfileResponseParser;
+use App\Queue\RetryPolicy;
 use App\Refresh\LegacyRefreshHandler;
 use App\Refresh\RefreshProfile;
 use App\Sources\FakeUpstreamSource;
@@ -25,11 +26,20 @@ class AppServiceProvider extends ServiceProvider
     {
         $this->app->bind(Fixtures::class, fn () => new Fixtures(config('fake_upstream.fixtures_path')));
 
+        // Legacy mode keeps the HTTP client's defaults (30s / 10s), as the broken setup did.
         $this->app->bind(ProfileSource::class, fn ($app) => new FakeUpstreamSource(
             $app->make(HttpFactory::class),
             config('fake_upstream.base_url'),
-            config('refresh.http.timeout'),
-            config('refresh.http.connect_timeout'),
+            config('refresh.handler') === 'legacy' ? null : (float) config('refresh.http.timeout'),
+            config('refresh.handler') === 'legacy' ? null : (float) config('refresh.http.connect_timeout'),
+        ));
+
+        $this->app->bind(RetryPolicy::class, fn () => new RetryPolicy(
+            maxUpstreamAttempts: (int) config('refresh.retry.max_upstream_attempts'),
+            baseSeconds: (int) config('refresh.retry.base_seconds'),
+            capSeconds: (int) config('refresh.retry.cap_seconds'),
+            rateLimitBaseSeconds: (int) config('refresh.retry.rate_limit_base_seconds'),
+            pauseSeconds: (int) config('refresh.retry.account_pause_seconds'),
         ));
 
         $this->app->singleton(ProfileResponseParser::class, fn () => ProfileResponseParser::default());
