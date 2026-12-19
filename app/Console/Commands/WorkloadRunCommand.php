@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Data\WorkloadSettings;
+use App\Models\Account;
 use App\Scheduling\DispatchDueProfiles;
 use App\Workload\PrepareWorkload;
 use App\Workload\QueueSampler;
@@ -23,7 +24,8 @@ use Illuminate\Support\Sleep;
 #[Description('Run the repeatable two-account workload and report before/after metrics')]
 class WorkloadRunCommand extends Command
 {
-    private const string QUEUE = 'refresh';
+    /** Its own queue, so clearing it can never touch ordinary refresh work. */
+    public const string QUEUE = 'refresh-workload';
 
     /** Consecutive empty samples before the queue counts as drained. */
     private const int DRAINED_SAMPLES = 3;
@@ -35,6 +37,12 @@ class WorkloadRunCommand extends Command
         WorkloadReporter $reporter,
         RedisFactory $redis,
     ): int {
+        if ($this->laravel->environment('production')) {
+            $this->error('workload:run resets data and clears a queue: it never runs in production.');
+
+            return self::FAILURE;
+        }
+
         $mode = (string) $this->option('mode');
         $workers = (string) config('refresh.handler');
 
@@ -57,7 +65,7 @@ class WorkloadRunCommand extends Command
             return self::FAILURE;
         }
 
-        // Start from an empty queue, so the oldest waiting job belongs to this run.
+        // Start from an empty workload queue, so the oldest waiting job belongs to this run.
         $redis->connection()->del(array_map(
             fn (string $suffix) => 'queues:'.self::QUEUE.$suffix,
             ['', ':delayed', ':reserved', ':notify'],
@@ -70,7 +78,11 @@ class WorkloadRunCommand extends Command
             rateLimitSeconds: (int) $this->option('rate-limit-seconds'),
         ));
 
-        $count = $dispatch();
+        $count = $dispatch(
+            queue: self::QUEUE,
+            scope: fn ($query) => $query->whereIn('account_id', Account::query()->select('id')
+                ->whereIn('name', [PrepareWorkload::BUSY, PrepareWorkload::HEALTHY])),
+        );
         $this->info("Dispatched {$count} profile refreshes for run {$run->id} ({$mode}).");
 
         if ($this->option('no-wait')) {

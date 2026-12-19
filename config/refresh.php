@@ -22,6 +22,9 @@ return [
         'connect_timeout' => $float('REFRESH_HTTP_CONNECT_TIMEOUT', 2),
     ],
 
+    // Where profiles come from: fake (the local fake upstream) or onlyfans (the real API).
+    'source' => env('REFRESH_SOURCE', 'fake'),
+
     // Give up on a job this long after it was first dispatched.
     'retry_until_minutes' => (int) env('REFRESH_RETRY_UNTIL_MINUTES', 15),
 

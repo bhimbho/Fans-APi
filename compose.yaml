@@ -22,6 +22,7 @@ services:
             # Which refresh handler runs (legacy reproduces the incident). Set
             # on the CLI container too, so workload:run can check it matches.
             REFRESH_HANDLER: '${REFRESH_HANDLER:-fixed}'
+            REFRESH_SOURCE: '${REFRESH_SOURCE:-fake}'
         volumes:
             - '.:/var/www/html'
         networks:
@@ -53,6 +54,8 @@ services:
             LARAVEL_SAIL: 1
             # REFRESH_HANDLER=legacy ./vendor/bin/sail up -d  → reproduce the incident
             REFRESH_HANDLER: '${REFRESH_HANDLER:-fixed}'
+            # REFRESH_SOURCE=onlyfans ./vendor/bin/sail up -d  → workers fetch from the real API
+            REFRESH_SOURCE: '${REFRESH_SOURCE:-fake}'
             # Crash demo: hold each job this long after its write (0 = off)
             REFRESH_PAUSE_AFTER_WRITE_SECONDS: '${REFRESH_PAUSE_AFTER_WRITE_SECONDS:-0}'
         volumes:

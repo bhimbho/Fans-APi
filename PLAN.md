@@ -355,10 +355,10 @@ RefreshProfileJob  (tries = 0, retryUntil = +15 min; limit enforced on upstream 
   | successes claimed by the handler | 45 | 45 |
   | profiles zeroed | 45 | 0 |
   | attempts per verified success, busy account | n/a (none) | 1.13 |
-  | healthy account: oldest waiting job | 11.1s | 1.0s |
+  | healthy account: oldest waiting job | 10.1s | 1.0s |
   | healthy account: all verified by | never | 1s |
   | busy account: all verified by | never | 14s (429 window is 10s) |
-- **Oldest waiting job is reported per account.** The queue-wide number went *up* under the fix (11s → 13s), because jobs that the busy account deliberately holds during its cooldown keep their first-dispatch age. Only the per-account number shows the isolation. The sampler reads the account ID from the serialized command without unserializing it.
+- **Oldest waiting job is reported per account.** The queue-wide number went *up* under the fix (10s → 13s), because jobs that the busy account deliberately holds during its cooldown keep their first-dispatch age. Only the per-account number shows the isolation. The sampler reads the account ID from the serialized command without unserializing it.
 - **`pushedAt` survives releases (checked):** busy-account jobs were released up to 29 times and still report ages up to 13s. If release reset `pushedAt`, no age could exceed the 1–3s release delay.
 - **Two problems the real runs found, each fixed test-first:**
   1. *The concurrency funnel throttled the healthy account by itself.* A job that found both slots busy was released for 1–3s, while a fetch takes about 30ms, so 15 healthy jobs took 10s. Now it polls for a slot every 100ms for up to `refresh.concurrency.wait_seconds` (2, which is 1–2s in practice because Laravel's limiter counts whole seconds) before releasing. The healthy account then finished in about 1s.
@@ -379,6 +379,25 @@ RefreshProfileJob  (tries = 0, retryUntil = +15 min; limit enforced on upstream 
 - `README.md`: the failure, evidence, fix, before/after table (claimed and verified), remaining limits, assumptions, time spent, production plan (first 15 minutes, rollout, rollback triggers, verifying recovery), and the 50M/day scaling section.
 - `AI.md`: tools used, what was checked, incorrect suggestions caught, what wasn't verified.
 - Package `Firstname_Lastname.zip` with source, lockfiles, fixtures, tests and evidence, excluding `vendor/` and `.env`.
+
+**Done.** Built test-first: 27 new tests. `evidence/step7-red.txt` has the first 19 (source, command, search), 18 of them failing. The 8 recovery and legacy tests came later in the step and also started red, except one characterization test that passes by design (the fixed handler alone cannot heal a zeroed profile). The full suite is now **251 of 251 passing** (`evidence/step7-green.txt`).
+- **`OnlyFansSource`** (`REFRESH_SOURCE=onlyfans`):
+  - sends a signed guest request with `x-bc` and an optional cookie
+  - streams the body, reading at most 1 MB + 1 byte
+  - uses the fetch time in ms as the observed revision
+  - reports the "Something went wrong" 400 as 401, so the account is paused
+  - passes only allow-listed headers on
+- **One live fetch through PHP worked** (`onlyfans:fetch`, `evidence/live-fetch-php.txt`): HTTP 200 and a valid profile, with no cookie and no `/init` call.
+- **Scout:** `Profile` is `Searchable` (database engine, `ILIKE`), with `SCOUT_QUEUE=false`. `GET /api/profiles?q=` searches, and `GET /api/profiles/{username}` returns a profile with its refresh state.
+- **Recovery (not in the original plan):** the fixed handler can't heal profiles the legacy handler zeroed. They're stored at revision 11, so re-fetching revision 11 is a `duplicate`.
+  - `profiles:repair --since --apply` restores the last valid likes and revision from `refresh_attempts`, or clears the revision when there's no history, and makes the profile due.
+  - Verified under Horizon (`evidence/recovery.txt`): without repair there were 45 duplicates and the zeros stayed; with repair, 45 of 45 were verified.
+- **Legacy reproduction fixed:** the legacy handler now closes its claim and schedules the next refresh like any success. That's what the brief's "marks every response successful" means here. It also shows that a zeroed profile drops to the 72h tier.
+- **Docs and packaging:** `README.md` and `AI.md`, plus `scripts/package.sh Firstname_Lastname`, which runs `git archive` of HEAD, so `vendor/`, `.env` and the rules file can't be included.
+- **Follow-up to an outside review of commit 76a786f** (test-first, 8 more tests, suite **259 of 259 passing**):
+  - The workload now runs on its own `refresh-workload` queue, dispatches only its own accounts' profiles, clears only its own queue, and refuses to run in production. Before this, it deleted the shared `refresh` queue.
+  - `profiles:track <username> --now` starts tracking profiles. `REFRESH_SOURCE` is passed through compose.
+  - A live profile was refreshed end to end by a Horizon job from the real API, then stored and served (`evidence/live-refresh.txt`). Both workloads were re-run on the isolated queue.
 
 ## Cut-list if time runs short
 Steps 4 and 6 (before/after workload) are 85% of the grade and are never cut. Cut in this order:
@@ -406,4 +425,4 @@ Steps 4 and 6 (before/after workload) are 85% of the grade and are never cut. Cu
 | 4 Data protection | 35m | ~45m (TDD, 79 new tests) |
 | 5 Queue | 30m | ~45m (TDD, 48 new tests, Horizon fix) |
 | 6 Workload/report | 25m | ~60m (TDD, 2 real-run findings fixed) |
-| 7 Real source/docs | 25m | |
+| 7 Real source/docs | 25m | ~90m (TDD, recovery, docs) |

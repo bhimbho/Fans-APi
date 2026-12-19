@@ -202,7 +202,8 @@ return [
         // job's own retryUntil and upstream-attempt limit apply.
         'refresh-supervisor' => [
             'connection' => 'redis',
-            'queue' => ['refresh'],
+            // Workload runs get their own queue, listed second so real work goes first.
+            'queue' => ['refresh', 'refresh-workload'],
             'balance' => false,
             // Fixed capacity: min = max, so workload runs are repeatable.
             'minProcesses' => 4,

@@ -7,11 +7,19 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Laravel\Scout\Searchable;
 
 class Profile extends Model
 {
     /** @use HasFactory<ProfileFactory> */
     use HasFactory;
+
+    /*
+     * Scout with the database engine: search runs ILIKE over these columns.
+     * Writes go through query-builder updates (ProfileWriter), so no model
+     * events fire; there is no separate index to keep in sync anyway.
+     */
+    use Searchable;
 
     protected $fillable = [
         'account_id', 'username', 'name', 'about', 'avatar_url', 'header_url',
@@ -38,6 +46,16 @@ class Profile extends Model
             'consecutive_failures' => 'integer',
             'next_refresh_at' => 'immutable_datetime',
             'refresh_pending_since' => 'immutable_datetime',
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    public function toSearchableArray(): array
+    {
+        return [
+            'username' => $this->username,
+            'name' => $this->name,
+            'about' => $this->about,
         ];
     }
 

@@ -37,7 +37,7 @@ class TimeoutChainTest extends TestCase
     {
         $job = new RefreshProfileJob(1, 1);
 
-        $this->assertSame(['refresh'], $this->supervisor()['queue']);
+        $this->assertContains($job->queue, $this->supervisor()['queue'], 'this supervisor runs the job');
         $this->assertSame($job->timeout, $this->supervisor()['timeout']);
         $this->assertSame(0, $this->supervisor()['tries'], "the job's own retry limits apply");
     }
@@ -69,5 +69,11 @@ class TimeoutChainTest extends TestCase
     public function a_live_job_always_finishes_before_its_claim_counts_as_lost(): void
     {
         $this->assertLessThan(DispatchDueProfiles::STALE_CLAIM_MINUTES, config('refresh.retry_until_minutes'));
+    }
+
+    #[Test]
+    public function the_refresh_workers_also_serve_the_workload_queue_after_real_work(): void
+    {
+        $this->assertSame(['refresh', 'refresh-workload'], $this->supervisor()['queue']);
     }
 }

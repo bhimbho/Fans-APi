@@ -37,8 +37,12 @@ Only key names and sizes were recorded. No profile values were stored.
 - **Likes:** in the real API they're `favoritedCount`. `OnlyFansFormat` maps that field to `likes`.
 - **Revision:** the real API has no revision, so the plan's `observedRevision` (fetch time in milliseconds) is needed.
 - **Memory:** a 4 KB body is tiny. Memory per fetch isn't the concern; the number of concurrent jobs is.
-- **Signer:** `App\Sources\OnlyFans\DynamicRulesSigner` reimplements the signer in PHP. Its tests check it against vectors produced by the Python signer that got the `200` responses. The PHP signer has not itself sent a live request yet; that happens when `OnlyFansSource` is built (step 7).
+- **Signer:** `App\Sources\OnlyFans\DynamicRulesSigner` reimplements the signer in PHP. Its tests check it against vectors produced by the Python signer that got the `200` responses.
 - **Rules file:** read from `ONLYFANS_RULES_PATH` (default `storage/app/onlyfans-rules.json`, gitignored). No real rules are committed.
 - `OnlyFansSource` needs a signing step behind its own interface (`RequestSigner`), so rules can be replaced without touching the adapter, and so tests can fake it.
 - The incident exercise (steps 3 to 6) runs entirely against the fake upstream, which doesn't depend on any of this.
 - The README will state plainly whether a live profile fetch worked.
+
+## Step 7: one live fetch through the PHP adapter
+
+`php artisan onlyfans:fetch madison420ivy` sent one signed guest request through `OnlyFansSource`, `DynamicRulesSigner` and `ProfileResponseParser`, with no cookie and no `/init` call first. The result was `HTTP 200, 3990 bytes, 769 ms`, and the response parsed as a valid profile (likes from `favoritedCount`, revision = fetch time in ms). Only the status, size and the names of the parsed fields were printed; no values were stored. Output: `evidence/live-fetch-php.txt`.

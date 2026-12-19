@@ -115,4 +115,21 @@ class DispatchDueProfilesTest extends TestCase
             ->expectsOutputToContain('profiles:dispatch-due')
             ->assertSuccessful();
     }
+
+    #[Test]
+    public function dispatch_can_be_limited_to_some_profiles_and_sent_to_another_queue(): void
+    {
+        $workload = Profile::factory()->create(['username' => 'workload-busy-1', 'next_refresh_at' => null]);
+        $ordinary = Profile::factory()->create(['username' => 'someone', 'next_refresh_at' => null]);
+
+        $count = $this->app->make(DispatchDueProfiles::class)(
+            queue: 'refresh-workload',
+            scope: fn ($query) => $query->where('username', 'like', 'workload-%'),
+        );
+
+        $this->assertSame(1, $count);
+        $this->assertSame([$workload->id], $this->dispatchedProfileIds());
+        Queue::assertPushedOn('refresh-workload', RefreshProfileJob::class);
+        $this->assertNull($ordinary->fresh()->refresh_pending_since, 'not claimed, so the scheduler still owns it');
+    }
 }

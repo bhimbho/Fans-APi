@@ -12,6 +12,7 @@ use App\Refresh\LegacyRefreshHandler;
 use App\Refresh\RefreshProfile;
 use App\Sources\FakeUpstreamSource;
 use App\Sources\OnlyFans\DynamicRulesSigner;
+use App\Sources\OnlyFans\OnlyFansSource;
 use App\Sources\OnlyFans\SigningRules;
 use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Support\ServiceProvider;
@@ -26,12 +27,27 @@ class AppServiceProvider extends ServiceProvider
     {
         $this->app->bind(Fixtures::class, fn () => new Fixtures(config('fake_upstream.fixtures_path')));
 
-        // Legacy mode keeps the HTTP client's defaults (30s / 10s), as the broken setup did.
-        $this->app->bind(ProfileSource::class, fn ($app) => new FakeUpstreamSource(
-            $app->make(HttpFactory::class),
-            config('fake_upstream.base_url'),
-            config('refresh.handler') === 'legacy' ? null : (float) config('refresh.http.timeout'),
-            config('refresh.handler') === 'legacy' ? null : (float) config('refresh.http.connect_timeout'),
+        $this->app->bind(ProfileSource::class, fn ($app) => match (config('refresh.source')) {
+            // Legacy mode keeps the HTTP client's defaults (30s / 10s), as the broken setup did.
+            'fake' => new FakeUpstreamSource(
+                $app->make(HttpFactory::class),
+                config('fake_upstream.base_url'),
+                config('refresh.handler') === 'legacy' ? null : (float) config('refresh.http.timeout'),
+                config('refresh.handler') === 'legacy' ? null : (float) config('refresh.http.connect_timeout'),
+            ),
+            'onlyfans' => $app->make(OnlyFansSource::class),
+            default => throw new InvalidArgumentException('Unknown REFRESH_SOURCE ['.config('refresh.source').'].'),
+        });
+
+        $this->app->bind(OnlyFansSource::class, fn ($app) => new OnlyFansSource(
+            http: $app->make(HttpFactory::class),
+            signer: $app->make(RequestSigner::class),
+            baseUrl: config('onlyfans.base_url'),
+            userAgent: config('onlyfans.user_agent'),
+            timeout: (float) config('refresh.http.timeout'),
+            connectTimeout: (float) config('refresh.http.connect_timeout'),
+            cookie: config('onlyfans.cookie'),
+            xBc: config('onlyfans.x_bc'),
         ));
 
         $this->app->bind(RetryPolicy::class, fn () => new RetryPolicy(

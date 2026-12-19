@@ -1,0 +1,30 @@
+# Live end-to-end refresh through the Laravel service (no values recorded, only outcomes and field presence)
+# 2026-12-19 09:35:01 UTC
+horizon: REFRESH_SOURCE=onlyfans REFRESH_HANDLER=fixed
+
+$ php artisan profiles:track madison420ivy --account=onlyfans-guest --now
+Tracking 1 profile(s) under account "onlyfans-guest".
+Queued 1 refresh(es); profiles already pending or not due yet are skipped.
+
+## refresh_attempts (one row per upstream call)
+ handler | job_attempt | outcome | http_status | duration_ms | peak_memory_kb | revision_is_fetch_time_ms | likes_valid 
+---------+-------------+---------+-------------+-------------+----------------+---------------------------+-------------
+ fixed   |           1 | success |         200 |         677 |          41405 | t                         | t
+(1 row)
+
+## stored profile (which fields were filled, and the bookkeeping)
+   username    | likes_stored | daily_tier | name | about | avatar | header | posts | photos | videos | verified | joined | revision 
+---------------+--------------+------------+------+-------+--------+--------+-------+--------+--------+----------+--------+----------
+ madison420ivy | t            | t          | t    | t     | t      | t      | t     | t      | t      | t        | t      | t
+(1 row)
+
+ attempt_is_success | last_failure_at | consecutive_failures | pending | next_refresh_in_hours 
+--------------------+-----------------+----------------------+---------+-----------------------
+ t                  |                 |                    0 |         |                    24
+(1 row)
+
+## refresh.log line for the job (values removed)
+refresh.attempt {'handler': 'fixed', 'job_uuid': '32bcecc8-13e1-49f3-8c45-b2a37b502d36', 'attempt': 1, 'outcome': 'success', 'http_status': 200, 'duration_ms': 677}
+## the API serves it
+GET /api/profiles/madison420ivy -> HTTP 200
+GET /api/profiles?q=madison -> ['madison420ivy']

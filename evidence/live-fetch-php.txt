@@ -1,0 +1,7 @@
+# One live fetch through the PHP adapter (OnlyFansSource + DynamicRulesSigner + ProfileResponseParser)
+# 2026-12-19 08:47:41 UTC, guest request (user-id 0), no cookie, rules: DATAHOARDERS copy
+$ php artisan onlyfans:fetch madison420ivy
+HTTP 200, 3990 bytes, 769 ms
+valid profile: likes and revision parsed
+fields present: username, revision, likes, name, about, avatarUrl, headerUrl, postsCount, photosCount, videosCount, isVerified, joinedAt
+exit code: 0

@@ -1,0 +1,62 @@
+# How AI was used
+
+## Tools
+
+- **Claude Code** (Anthropic, Claude Opus model) in VS Code, for the whole task: the plan, code, tests, running commands in the containers, and drafting these documents.
+- No other AI tools.
+
+## How the work was split
+
+I set the direction and the constraints. The AI did most of the typing and running.
+
+Decisions I made, several of them overriding the AI's first approach:
+- **Containers.** The first setup used PHP and MySQL installed on the host. I changed that to PHP 8.5, Postgres and Redis in containers, then Laravel Sail, so nothing depends on the host machine.
+- **The plan came first.** The plan went into `PLAN.md` before any code. I asked for the right design patterns and DTOs, had the plan reviewed, and then had the review's findings fixed in the plan.
+- **Test-first, one step at a time.** For every step, the AI wrote the tests first, saved the failing run (`evidence/stepN-red.txt`), implemented, and saved the passing run (`stepN-green.txt`). Each step was committed and pushed before the next began.
+- **Commits are mine:** no AI co-author lines.
+
+## What was checked, and how
+
+- **Behaviour.** Every requirement has a test (259 in total). The broken handler's behaviour is pinned by characterization tests that pass against it. The correct behaviour is pinned by a regression suite that fails on the broken handler and passes on the fix.
+- **Real runs, not just tests.** Several bugs only appeared under real Horizon workers, real Redis and real timing, so each claim in the README is backed by a run whose output is saved in `evidence/`:
+  - the before/after workload
+  - a `kill -9` crash replay
+  - the full incident → repair → recovery flow
+  - a live OnlyFans profile fetched and stored through the service by a Horizon job
+- **Reading the framework source.** I didn't rely on what the AI remembered about Laravel. Specific behaviours were checked in `vendor/`:
+  - Horizon's `pushedAt` survives a release
+  - the concurrency limiter counts whole seconds and polls with `Sleep`
+  - Scout's database engine uses `ILIKE` on Postgres
+  - Laravel calls `setUp{Trait}` on test traits automatically
+
+## Wrong suggestions and mistakes that were caught
+
+These are real mistakes from this task: the AI's, or the first version of a design. Each was caught by a test, a real run or a check like those above:
+
+1. **Host-installed PHP and MySQL** for setup. Replaced with containers (my call).
+2. **A test that couldn't fail.** "Route not registered when disabled" passed even while the route existed: `Route::has` looks names up lazily. It was rewritten to check the registered URIs, with a positive case added.
+3. **A PHP fatal error,** "cannot use argument unpacking after named arguments". This happened twice, in the parser and in the queue sampler.
+4. **A retry-policy test** that asserted a cap in a way that couldn't catch a wrong cap.
+5. **A scripted find-and-replace** that widened a SQL subquery to two columns, which broke the dispatcher. The test suite caught it.
+6. **Horizon started 1 worker instead of 4.** With `balance=false`, Horizon still autoscales from `minProcesses`, so min and max are now pinned to 4.
+7. **A workload-report test fixture that was silently wrong:** `created_at` isn't fillable, so every timing came out as 0.
+8. **A misleading headline metric.** The queue-wide "oldest waiting job" got *worse* under the fix. Per-account ages were added, and they showed the fix working.
+9. **The per-account worker cap was throttling the healthy account itself.** Jobs were put back for 1–3s while a fetch takes 30ms. The workload numbers exposed it, and it now waits briefly for a slot.
+10. **A crash could lose the record of a successful write.** The `kill -9` demo showed a `duplicate` row with no `success` row before it. The profile write and its attempt row now commit in one transaction.
+11. **`range(1, 0)` returns `[1, 0]` in PHP,** so asking for 0 profiles created some.
+12. **The fix alone couldn't recover the data.** The legacy handler stored likes 0 *at revision 11*, so the fixed handler treated revision 11 as a duplicate. The tests never showed this, because each workload starts from revision 10. It was found while writing the recovery section, confirmed with a test, and solved with `profiles:repair`, which was then verified end to end.
+13. **The legacy reproduction never closed its claims.** A note in the evidence claimed it did. The recovery run showed otherwise, and the handler now behaves like the brief's "marks every response successful".
+14. **Gaps found by an outside review of an earlier commit:**
+    - At that commit the real OnlyFans source, Scout, README.md and AI.md weren't finished yet.
+    - `workload:run` cleared the *shared* refresh queue, so it could discard real work. The workload now runs on its own queue, dispatches only its own profiles, and refuses to run in production.
+    - The live path had only been tested as a standalone fetch. It now runs end to end through a queued refresh that stores the profile.
+15. **Two wrong claims in the README draft:**
+    - that a 30s HTTP timeout exceeds the 60s `retry_after` (it's the in-job retries that do)
+    - a setup command naming a Docker image (`laravelsail/php85-composer`) that doesn't exist
+
+## What was not verified
+
+- Crashes other than `kill -9` between the write and the acknowledgement: a crash mid-transaction, a network split from Redis, Redis failover, and real out-of-memory kills.
+- Performance beyond one laptop with 4 workers. The 50M/day section is reasoned, not load-tested.
+- The real API beyond two single guest requests for one profile. I didn't test rate limits, signing-rule rotation, or logged-in sessions.
+- The AI-drafted prose in `README.md`, `PLAN.md` and this file was checked against the code and the evidence files. Any number not backed by a file in `evidence/` should be treated as an estimate. That applies mainly to the scaling section.

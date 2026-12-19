@@ -5,6 +5,7 @@ namespace App\Scheduling;
 use App\Jobs\RefreshProfileJob;
 use App\Models\Account;
 use App\Models\Profile;
+use Closure;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
@@ -17,21 +18,30 @@ final class DispatchDueProfiles
 {
     public const int STALE_CLAIM_MINUTES = 60;
 
-    public function __invoke(int $chunkSize = 500): int
+    /**
+     * @param  string  $queue  Where the jobs go; the workload uses its own queue.
+     * @param  (Closure(Builder<Profile>): mixed)|null  $scope  Limits which profiles are considered.
+     */
+    public function __invoke(int $chunkSize = 500, string $queue = RefreshProfileJob::QUEUE, ?Closure $scope = null): int
     {
         $now = now();
         $dispatched = 0;
+        $query = Profile::query();
 
-        $this->due(Profile::query(), $now)
+        if ($scope !== null) {
+            $scope($query);
+        }
+
+        $this->due($query, $now)
             ->whereNotIn('account_id', Account::query()->select('id')->where('paused_until', '>', $now))
             ->select(['id', 'account_id'])
             ->lazyById($chunkSize)
-            ->each(function (Profile $profile) use ($now, &$dispatched) {
+            ->each(function (Profile $profile) use ($now, $queue, &$dispatched) {
                 $claimed = $this->claimable(Profile::query()->whereKey($profile->id), $now)
                     ->update(['refresh_pending_since' => $now]);
 
                 if ($claimed === 1) {
-                    RefreshProfileJob::dispatch($profile->id, $profile->account_id);
+                    RefreshProfileJob::dispatch($profile->id, $profile->account_id)->onQueue($queue);
                     $dispatched++;
                 }
             });

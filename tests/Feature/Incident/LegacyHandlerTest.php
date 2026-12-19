@@ -56,6 +56,21 @@ class LegacyHandlerTest extends TestCase
     }
 
     #[Test]
+    public function a_zeroed_profile_is_scheduled_like_any_success_and_drops_to_the_slow_tier(): void
+    {
+        $this->travelTo(now()->startOfMinute());
+        $this->profile->update(['refresh_pending_since' => now()]);
+        $this->fakeUpstream('madison420ivy', ['new_format']);
+
+        $this->refresh();
+
+        // "Marks every response successful": the claim is closed and the next refresh is
+        // set by tier. With likes 0 that is 72h, so the damage hides for three days.
+        $this->assertNull($this->profile->refresh_pending_since);
+        $this->assertEquals(now()->addHours(72), $this->profile->next_refresh_at);
+    }
+
+    #[Test]
     public function a_500_with_an_empty_body_wipes_the_profile_and_counts_as_a_success(): void
     {
         $this->fakeUpstream('madison420ivy', array_fill(0, 6, [500, '']));

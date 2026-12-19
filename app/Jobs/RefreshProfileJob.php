@@ -33,6 +33,8 @@ use Throwable;
  */
 class RefreshProfileJob implements ShouldBeUnique, ShouldQueue
 {
+    public const string QUEUE = 'refresh';
+
     use Queueable;
 
     public int $tries = 0;
@@ -47,7 +49,7 @@ class RefreshProfileJob implements ShouldBeUnique, ShouldQueue
         public readonly int $profileId,
         public readonly int $accountId,
     ) {
-        $this->onQueue('refresh');
+        $this->onQueue(self::QUEUE);
     }
 
     public function uniqueId(): string

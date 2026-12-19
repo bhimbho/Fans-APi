@@ -1,0 +1,62 @@
+# Recovery after the incident, under real Horizon (4 workers, fake upstream now serving 121000 / rev 11)
+
+## 1. Incident: legacy handler (REFRESH_HANDLER=legacy), incident window starts 2026-12-19T08:53:13Z, now 08:53
+Workload run 01ma6r2q39syhxe5jyf583seg6 (mode: legacy)
+ profiles | zeroed | verified | due | pending | next_due_max 
+----------+--------+----------+-----+---------+--------------
+       45 |     45 |        0 |   0 |       0 | 12-22 08:53
+(1 row)
+
+=> all 45 zeroed, recorded as success, and scheduled 72h out (likes 0 is the slow tier).
+
+## 2. Deploy the fix (REFRESH_HANDLER=fixed) and force a re-fetch of everything, without repair
+UPDATE 45
+Dispatched 45 profile refreshes.
+  outcome  | count 
+-----------+-------
+ duplicate |    45
+(1 row)
+
+ profiles | zeroed | verified | due | pending | next_due_max 
+----------+--------+----------+-----+---------+--------------
+       45 |     45 |        0 |   0 |       0 | 12-22 08:53
+(1 row)
+
+=> every re-fetch of revision 11 is a duplicate of the damaged row; the zeros stay.
+
+## 3. Repair: dry run, then apply
+45 profile(s) zeroed by the legacy handler since 2026-12-19T08:53:13+00:00: 0 restored from attempt history, 45 reset for re-fetch.
+This was a dry run; nothing changed. Re-run with --apply.
+45 profile(s) zeroed by the legacy handler since 2026-12-19T08:53:13+00:00: 0 restored from attempt history, 45 reset for re-fetch.
+Applied. They are due now: the next profiles:dispatch-due re-fetches them.
+ profiles | zeroed | verified | due | pending | next_due_max 
+----------+--------+----------+-----+---------+--------------
+       45 |     45 |        0 |  45 |       0 | 
+(1 row)
+
+
+## 4. Re-fetch with the fixed handler
+Dispatched 45 profile refreshes.
+ outcome | count 
+---------+-------
+ success |    45
+(1 row)
+
+ profiles | zeroed | verified | due | pending | next_due_max 
+----------+--------+----------+-----+---------+--------------
+       45 |      0 |       45 |   0 |       0 | 12-20 08:54
+(1 row)
+
+
+## 5. Verification
+ zeroed_by_legacy_still_zero 
+-----------------------------
+                           0
+(1 row)
+
+     account      | profiles | min_likes | max_likes | min_rev | max_rev 
+------------------+----------+-----------+-----------+---------+---------
+ workload-busy    |       30 |    121000 |    121000 |      11 |      11
+ workload-healthy |       15 |    121000 |    121000 |      11 |      11
+(2 rows)
+

@@ -8,6 +8,7 @@ use App\Data\RefreshContext;
 use App\Enums\RefreshOutcome;
 use App\Models\Profile;
 use App\Persistence\AttemptRecorder;
+use App\Scheduling\CompleteRefresh;
 use Illuminate\Support\Sleep;
 
 /**
@@ -33,6 +34,7 @@ final readonly class LegacyRefreshHandler implements RefreshHandler
     public function __construct(
         private ProfileSource $source,
         private AttemptRecorder $attempts,
+        private CompleteRefresh $complete,
     ) {}
 
     public function refresh(Profile $profile, RefreshContext $context): void
@@ -87,5 +89,8 @@ final readonly class LegacyRefreshHandler implements RefreshHandler
             revision: $profile->revision,
             likes: $profile->likes,
         );
+
+        // Scheduled like any success: claim closed, next refresh by tier (72h for likes 0).
+        $this->complete->success($profile);
     }
 }
