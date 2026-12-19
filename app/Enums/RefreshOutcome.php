@@ -13,4 +13,5 @@ enum RefreshOutcome: string
     case Timeout = 'timeout';
     case Malformed = 'malformed';
     case Permanent = 'permanent';
+    case Unauthorized = 'unauthorized';
 }

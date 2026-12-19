@@ -6,7 +6,9 @@ use App\Contracts\ProfileSource;
 use App\Contracts\RefreshHandler;
 use App\Contracts\RequestSigner;
 use App\FakeUpstream\Fixtures;
+use App\Parsing\ProfileResponseParser;
 use App\Refresh\LegacyRefreshHandler;
+use App\Refresh\RefreshProfile;
 use App\Sources\FakeUpstreamSource;
 use App\Sources\OnlyFans\DynamicRulesSigner;
 use App\Sources\OnlyFans\SigningRules;
@@ -30,7 +32,10 @@ class AppServiceProvider extends ServiceProvider
             config('refresh.http.connect_timeout'),
         ));
 
+        $this->app->singleton(ProfileResponseParser::class, fn () => ProfileResponseParser::default());
+
         $this->app->bind(RefreshHandler::class, fn ($app) => match (config('refresh.handler')) {
+            'fixed' => $app->make(RefreshProfile::class),
             'legacy' => $app->make(LegacyRefreshHandler::class),
             default => throw new InvalidArgumentException('Unknown REFRESH_HANDLER ['.config('refresh.handler').'].'),
         });

@@ -245,6 +245,32 @@ RefreshProfileJob  (tries = 0, retryUntil = +15 min; limit enforced on upstream 
   - the scheduler doesn't dispatch profiles that are already pending, and a stale claim is claimed again
   - a final failure clears the pending claim and schedules a backoff, not an immediate redispatch
 
+**Done.** Built test-first: 70 new or affected tests were red (`evidence/step4-red.txt`), and the full suite is now **149 of 149 passing** (`evidence/step4-green.txt`).
+- **The regression tests from step 3 pass unedited** (`git diff tests/Feature/Incident` is empty). The only change was the default `REFRESH_HANDLER` going from `legacy` to `fixed`. Incident tests: 15 of 15 passing (`evidence/after-tests.txt`).
+- Added:
+  - `Parsing\ProfileResponseParser` with `Formats\{NestedProfileFormat, TopLevelFormat, OnlyFansFormat}`
+  - `Data\{ProfileData, WriteResult}`
+  - `Enums\{FailureKind, RefreshTier}`, plus `unauthorized` in `RefreshOutcome`
+  - `Exceptions\Upstream\*`
+  - `Persistence\{ProfileWriter, ProfileRegistry}`
+  - `Scheduling\{CompleteRefresh, DispatchDueProfiles}` and the `profiles:dispatch-due` command (every minute, `withoutOverlapping`)
+  - `Jobs\RefreshProfileJob` (thin; `ShouldBeUnique` for 1h on the `refresh` queue)
+  - `Refresh\RefreshProfile` (the fixed handler)
+- Decisions made while building:
+  - Optional fields that are missing or have the wrong type are left out, so the stored value is kept rather than cleared.
+  - A payload whose `username` differs from the one requested is rejected (case-insensitive).
+  - `duplicate` and `stale_revision` complete the refresh (clear the claim, schedule the next one) but don't move `last_success_at`.
+  - Failure backoff is `min(2^(n-1) hours, tier)`, so 1h, 2h, 4h, ... up to 24h or 72h.
+  - The fixed handler throws after recording a failure and leaves the claim in place. Final-failure handling (`CompleteRefresh::failure`) is called from the job in step 5.
+- End-to-end over real HTTP (the dev database, the `upstream` container, the real job run with `dispatchSync`), with the same four scenarios against both handlers:
+
+  | Scenario | legacy | fixed |
+  |---|---|---|
+  | new format | likes **0**, `success` | likes 121000, `success` |
+  | old revision arrives late | overwritten to 120000/rev 10, `success` | kept 121000/rev 11, `stale_revision` |
+  | 500 with an empty body | **wiped** (likes 0, rev null, name null), `success` | kept, `server_error` |
+  | missing likes | likes **0**, `success` | kept, `malformed` |
+
 ### 5. Keep the queue moving (30 min)
 
 | Failure | Classified as | Handling |
@@ -328,7 +354,7 @@ Steps 4 and 6 (before/after workload) are 85% of the grade and are never cut. Cu
 | 1 Fake upstream | 15m | ~25m (TDD, upstream container) |
 | 2 Live-fetch spike | 20m | ~25m (spike + TDD signer) |
 | 3 Repro | 20m | ~30m (TDD, schema, legacy handler) |
-| 4 Data protection | 35m | |
+| 4 Data protection | 35m | ~45m (TDD, 79 new tests) |
 | 5 Queue | 30m | |
 | 6 Workload/report | 25m | |
 | 7 Real source/docs | 25m | |
