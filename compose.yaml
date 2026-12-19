@@ -26,6 +26,22 @@ services:
         depends_on:
             - pgsql
             - redis
+    upstream:
+        image: 'sail-8.5/app'
+        # The fake upstream, on its own server so its slow and 429 responses
+        # don't compete with the app for php artisan serve workers.
+        environment:
+            WWWUSER: '${WWWUSER}'
+            LARAVEL_SAIL: 1
+            PHP_CLI_SERVER_WORKERS: 8
+        volumes:
+            - '.:/var/www/html'
+        networks:
+            - sail
+        depends_on:
+            redis:
+                condition: service_healthy
+        restart: unless-stopped
     horizon:
         image: 'sail-8.5/app'
         command: ['php', 'artisan', 'horizon']
