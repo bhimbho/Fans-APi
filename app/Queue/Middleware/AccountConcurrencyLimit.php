@@ -12,11 +12,15 @@ use Illuminate\Support\Facades\Log;
 /**
  * Caps how many workers one account can occupy (accounts.max_concurrency),
  * with a Redis funnel shared by all workers. One busy account can then never
- * take every worker; the others keep moving. A job that finds no free slot is
- * released after 1–3s.
+ * take every worker; the others keep moving. A job that finds no free slot
+ * polls for one for up to wait_seconds (jobs take ~30ms, so one usually frees
+ * within a poll), then is released for 1–3s. The wait is bounded and short:
+ * it holds a worker, which is what the limit exists to protect.
  */
 final readonly class AccountConcurrencyLimit
 {
+    private const int POLL_MS = 100;
+
     public function __construct(
         private RedisFactory $redis,
         private AccountThrottle $throttle,
@@ -31,7 +35,8 @@ final readonly class AccountConcurrencyLimit
             ->funnel("account:{$job->accountId}:funnel")
             ->limit(max(1, $limit))
             ->releaseAfter((int) config('refresh.concurrency.slot_seconds'))
-            ->block(0)
+            ->block((int) config('refresh.concurrency.wait_seconds', 0))
+            ->sleep(self::POLL_MS)
             ->then(
                 function () use ($job, $next, &$result) {
                     $result = $next($job);

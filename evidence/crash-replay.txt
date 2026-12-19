@@ -1,0 +1,31 @@
+# kill -9 after the DB write, under real Horizon (REFRESH_PAUSE_AFTER_WRITE_SECONDS=15, retry_after=60)
+horizon env: REFRESH_HANDLER=fixed REFRESH_PAUSE_AFTER_WRITE_SECONDS=15
+Dispatched 1 profile refreshes for run 01ma6q00qjqdgsa1gg68a5vxth (fixed).
+08:34:19 write committed (likes=121000); worker is paused before acknowledging the job
+08:34:20 reserved jobs: 1
+ id  |    at    |               job_uuid               | job_attempt | outcome 
+-----+----------+--------------------------------------+-------------+---------
+ 283 | 08:34:18 | 01b00bd5-38d3-48e7-85b6-eeef6d59e0c5 |           1 | success
+(1 row)
+
+08:34:21 kill -9 sent to every Horizon worker process
+08:35:46 after retry_after:
+reserved jobs: 0
+ id  |    at    |               job_uuid               | job_attempt |  outcome  | revision | likes  
+-----+----------+--------------------------------------+-------------+-----------+----------+--------
+ 283 | 08:34:18 | 01b00bd5-38d3-48e7-85b6-eeef6d59e0c5 |           1 | success   |       11 | 121000
+ 284 | 08:35:19 | 01b00bd5-38d3-48e7-85b6-eeef6d59e0c5 |           2 | duplicate |       11 | 121000
+(2 rows)
+
+      username      | likes  | revision | last_success | last_attempt | refresh_pending_since | next_refresh 
+--------------------+--------+----------+--------------+--------------+-----------------------+--------------
+ workload-healthy-1 | 121000 |       11 | 08:34:18     | 08:35:19     |                       | 12-20 08:35
+(1 row)
+
+log lines for the job:
+{"message":"refresh.attempt","context":{"account_id":13,"profile_id":228,"username":"workload-healthy-14","job_uuid":"474e1f0f-8b42-4e23-99c8-70b16e992326","attempt":1,"handler":"fixed","attempt_no":1,"outcome":"success","http_status":200,"revision":11,"likes"
+{"message":"refresh.attempt","context":{"account_id":13,"profile_id":229,"username":"workload-healthy-15","job_uuid":"fb8b79e8-a3f5-417b-bb89-35629cb36bf4","attempt":1,"handler":"fixed","attempt_no":1,"outcome":"success","http_status":200,"revision":11,"likes"
+{"message":"refresh.attempt","context":{"account_id":13,"profile_id":225,"username":"workload-healthy-11","job_uuid":"6669f22f-c942-4c2c-8f6f-a41e9443742a","attempt":1,"handler":"fixed","attempt_no":1,"outcome":"success","http_status":200,"revision":11,"likes"
+{"message":"refresh.attempt","context":{"account_id":15,"profile_id":230,"username":"workload-healthy-1","job_uuid":"4f642880-c5f1-4ce5-86aa-c62a09e210a0","attempt":2,"handler":"fixed","attempt_no":1,"outcome":"duplicate","http_status":200,"revision":11,"likes
+{"message":"refresh.attempt","context":{"account_id":17,"profile_id":231,"username":"workload-healthy-1","job_uuid":"01b00bd5-38d3-48e7-85b6-eeef6d59e0c5","attempt":1,"handler":"fixed","attempt_no":1,"outcome":"success","http_status":200,"revision":11,"likes":
+{"message":"refresh.attempt","context":{"account_id":17,"profile_id":231,"username":"workload-healthy-1","job_uuid":"01b00bd5-38d3-48e7-85b6-eeef6d59e0c5","attempt":2,"handler":"fixed","attempt_no":1,"outcome":"duplicate","http_status":200,"revision":11,"likes

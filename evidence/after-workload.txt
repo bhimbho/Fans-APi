@@ -1,0 +1,53 @@
+Dispatched 45 profile refreshes for run 01ma6q3b8fgrs78gb0k0qf6dx3 (fixed).
+ waiting 13 delayed 28 (due 0) running 4 oldest waiting 1s
+ waiting 0 delayed 30 (due 0) running 0 oldest waiting -
+ waiting 0 delayed 30 (due 0) running 0 oldest waiting -
+ waiting 0 delayed 30 (due 0) running 0 oldest waiting -
+ waiting 0 delayed 30 (due 0) running 0 oldest waiting -
+ waiting 0 delayed 30 (due 0) running 0 oldest waiting -
+ waiting 0 delayed 30 (due 0) running 0 oldest waiting -
+ waiting 0 delayed 30 (due 0) running 0 oldest waiting -
+ waiting 0 delayed 30 (due 1) running 0 oldest waiting 9.1s
+ waiting 0 delayed 30 (due 3) running 0 oldest waiting 10.1s
+ waiting 0 delayed 30 (due 14) running 0 oldest waiting 11.1s
+ waiting 0 delayed 30 (due 24) running 0 oldest waiting 12.1s
+ waiting 0 delayed 30 (due 30) running 0 oldest waiting 13.2s
+ waiting 0 delayed 0 (due 0) running 0 oldest waiting -
+ waiting 0 delayed 0 (due 0) running 0 oldest waiting -
+ waiting 0 delayed 0 (due 0) running 0 oldest waiting -
+
+Workload run 01ma6q3b8fgrs78gb0k0qf6dx3 (mode: fixed)
+started 2026-12-19 08:36:07.000, finished 2026-12-19 08:36:23.000
+settings: {"mode":"fixed","busy_profiles":30,"busy_concurrency":2,"healthy_profiles":15,"rate_limit_seconds":10,"healthy_concurrency":2}
+workload-busy
+ profiles 30
+ successes claimed by handler 30
+ successes verified in database 30
+ profiles zeroed (likes = 0) 0
+ upstream attempts 34
+ attempts per verified success 1.13
+ deferrals (no upstream call) 29
+ first / last verified success 13.0 s / 14.0 s
+ max oldest waiting job age 13.2 s
+ peak worker memory 41 MB
+ outcomes rate_limited=4, success=30
+workload-healthy
+ profiles 15
+ successes claimed by handler 15
+ successes verified in database 15
+ profiles zeroed (likes = 0) 0
+ upstream attempts 15
+ attempts per verified success 1.00
+ deferrals (no upstream call) 0
+ first / last verified success 1.0 s / 1.0 s
+ max oldest waiting job age 1.0 s
+ peak worker memory 40.9 MB
+ outcomes success=15
+queue
+ samples 16
+ max waiting jobs 30
+ max oldest waiting job age 13.2 s (any account)
+data
+ duplicate profiles 0
+ still at last valid state 0 (120000 likes, rev 10)
+

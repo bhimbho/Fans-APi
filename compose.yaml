@@ -19,6 +19,9 @@ services:
             IGNITION_LOCAL_SITES_PATH: '${PWD}'
             # php artisan serve is single-threaded by default; the fake upstream needs parallel requests
             PHP_CLI_SERVER_WORKERS: 8
+            # Which refresh handler runs (legacy reproduces the incident). Set
+            # on the CLI container too, so workload:run can check it matches.
+            REFRESH_HANDLER: '${REFRESH_HANDLER:-fixed}'
         volumes:
             - '.:/var/www/html'
         networks:
@@ -48,6 +51,10 @@ services:
         environment:
             WWWUSER: '${WWWUSER}'
             LARAVEL_SAIL: 1
+            # REFRESH_HANDLER=legacy ./vendor/bin/sail up -d  → reproduce the incident
+            REFRESH_HANDLER: '${REFRESH_HANDLER:-fixed}'
+            # Crash demo: hold each job this long after its write (0 = off)
+            REFRESH_PAUSE_AFTER_WRITE_SECONDS: '${REFRESH_PAUSE_AFTER_WRITE_SECONDS:-0}'
         volumes:
             - '.:/var/www/html'
         networks:

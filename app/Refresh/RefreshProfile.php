@@ -18,6 +18,8 @@ use App\Persistence\AttemptRecorder;
 use App\Persistence\ProfileWriter;
 use App\Scheduling\CompleteRefresh;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Sleep;
 
 /**
  * The fixed handler (REFRESH_HANDLER=fixed).
@@ -57,23 +59,42 @@ final readonly class RefreshProfile implements RefreshHandler
             $this->failed($profile, $context, $e, $response->status, $response->durationMs);
         }
 
-        $written = $this->writer->apply($profile, $data);
+        // The write and its attempt row commit together: a worker killed after
+        // the write cannot lose the record that the write happened.
+        DB::transaction(function () use ($profile, $context, $response, $data) {
+            $written = $this->writer->apply($profile, $data);
 
-        if ($written->outcome !== $written::APPLIED) {
-            Profile::query()->whereKey($profile->getKey())->update(['last_attempt_at' => now()]);
-        }
+            if ($written->outcome !== $written::APPLIED) {
+                Profile::query()->whereKey($profile->getKey())->update(['last_attempt_at' => now()]);
+            }
 
-        $this->attempts->record(
-            $context,
-            attemptNo: 1,
-            outcome: $written->refreshOutcome(),
-            httpStatus: $response->status,
-            durationMs: $response->durationMs,
-            revision: $data->revision,
-            likes: $data->likes,
-        );
+            $this->attempts->record(
+                $context,
+                attemptNo: 1,
+                outcome: $written->refreshOutcome(),
+                httpStatus: $response->status,
+                durationMs: $response->durationMs,
+                revision: $data->revision,
+                likes: $data->likes,
+            );
+        });
 
+        $this->pauseAfterWriteForCrashDemo();
         $this->complete->success($profile);
+    }
+
+    /**
+     * Debug only (off by default): holds the worker after the write and before
+     * the job is acknowledged, so a `kill -9` now is a crash "after the DB
+     * write". The job comes back after retry_after and must be a duplicate.
+     */
+    private function pauseAfterWriteForCrashDemo(): void
+    {
+        $seconds = (int) config('refresh.debug.pause_after_write_seconds', 0);
+
+        if ($seconds > 0) {
+            Sleep::for($seconds)->seconds();
+        }
     }
 
     private function assertSuccessfulStatus(FetchResponse $response): void

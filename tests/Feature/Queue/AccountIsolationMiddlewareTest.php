@@ -112,6 +112,24 @@ class AccountIsolationMiddlewareTest extends TestCase
     }
 
     #[Test]
+    public function a_job_waits_briefly_for_a_slot_before_it_is_deferred(): void
+    {
+        // Jobs take ~30ms, so a slot usually frees within one poll. Releasing at
+        // once costs the job 1–3s in the delayed set instead.
+        config(['refresh.concurrency.wait_seconds' => 2]); // the limiter counts whole seconds: 2 means 1–2s
+        $started = hrtime(true);
+
+        Redis::funnel("account:{$this->account->id}:funnel")->limit(1)->releaseAfter(60)->block(0)->then(function () {
+            $this->app->make(AccountConcurrencyLimit::class)->handle($this->job, $this->next());
+        });
+
+        $waitedMs = (hrtime(true) - $started) / 1e6;
+        $this->assertGreaterThanOrEqual(900, $waitedMs, 'polled for the slot before giving up');
+        $this->assertLessThan(3000, $waitedMs);
+        $this->assertTrue($this->job->job->isReleased());
+    }
+
+    #[Test]
     public function a_busy_account_does_not_use_another_accounts_slots(): void
     {
         $other = Account::factory()->create(['max_concurrency' => 1]);

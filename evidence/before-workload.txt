@@ -1,0 +1,51 @@
+Dispatched 45 profile refreshes for run 01ma6pkee04jexf5rr3b161tmn (legacy).
+ waiting 45 delayed 0 (due 0) running 0 oldest waiting 1.1s
+ waiting 41 delayed 0 (due 0) running 4 oldest waiting 2.1s
+ waiting 41 delayed 0 (due 0) running 4 oldest waiting 3.1s
+ waiting 41 delayed 0 (due 0) running 4 oldest waiting 4.1s
+ waiting 41 delayed 0 (due 0) running 4 oldest waiting 5.1s
+ waiting 41 delayed 0 (due 0) running 4 oldest waiting 6.1s
+ waiting 41 delayed 0 (due 0) running 4 oldest waiting 7.1s
+ waiting 41 delayed 0 (due 0) running 4 oldest waiting 8.1s
+ waiting 41 delayed 0 (due 0) running 4 oldest waiting 9.1s
+ waiting 41 delayed 0 (due 0) running 4 oldest waiting 10.1s
+ waiting 23 delayed 0 (due 0) running 4 oldest waiting 11.1s
+ waiting 0 delayed 0 (due 0) running 0 oldest waiting -
+ waiting 0 delayed 0 (due 0) running 0 oldest waiting -
+ waiting 0 delayed 0 (due 0) running 0 oldest waiting -
+
+Workload run 01ma6pkee04jexf5rr3b161tmn (mode: legacy)
+started 2026-12-19 08:27:26.000, finished 2026-12-19 08:27:40.000
+settings: {"mode":"legacy","busy_profiles":30,"busy_concurrency":2,"healthy_profiles":15,"rate_limit_seconds":10,"healthy_concurrency":2}
+workload-busy
+ profiles 30
+ successes claimed by handler 30
+ successes verified in database 0
+ profiles zeroed (likes = 0) 30
+ upstream attempts 42
+ attempts per verified success -
+ deferrals (no upstream call) 0
+ first / last verified success - s / - s
+ max oldest waiting job age 11.1 s
+ peak worker memory 40.2 MB
+ outcomes rate_limited=12, success=30
+workload-healthy
+ profiles 15
+ successes claimed by handler 15
+ successes verified in database 0
+ profiles zeroed (likes = 0) 15
+ upstream attempts 15
+ attempts per verified success -
+ deferrals (no upstream call) 0
+ first / last verified success - s / - s
+ max oldest waiting job age 11.1 s
+ peak worker memory 40.2 MB
+ outcomes success=15
+queue
+ samples 14
+ max waiting jobs 45
+ max oldest waiting job age 11.1 s (any account)
+data
+ duplicate profiles 0
+ still at last valid state 0 (120000 likes, rev 10)
+

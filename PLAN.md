@@ -339,6 +339,35 @@ RefreshProfileJob  (tries = 0, retryUntil = +15 min; limit enforced on upstream 
   - What this doesn't prove: a crash in the middle of the DB transaction, the network splitting between the app and Redis, Redis failover or losing data, or a real OOM kill under memory pressure. The README says so.
 - Save the results to `evidence/before-workload.txt` and `evidence/after-workload.txt`.
 
+**Done.** Built test-first: 19 new tests were red (`evidence/step6-red.txt`), plus 5 more added during the step when the real runs exposed problems. The full suite is now **224 of 224 passing** (`evidence/step6-green.txt`).
+- Added:
+  - `workload:run` and `workload:report`
+  - `Workload\{PrepareWorkload, QueueSampler, WorkloadReporter}`
+  - the DTOs `WorkloadSettings`, `QueueSnapshot`, `WorkloadReport` and `AccountWorkloadReport`
+  - the tables `workload_runs` and `queue_samples`
+- The plan's separate `queue:sample` command became the sampling loop inside `workload:run`.
+- **Switching modes:** `REFRESH_HANDLER` is passed through `compose.yaml` to `laravel.test` and `horizon`; `REFRESH_HANDLER=legacy ./vendor/bin/sail up -d` reproduces the incident. `workload:run` refuses to start if its mode doesn't match the handler (`config('refresh.handler')`). phpunit pins `fixed`.
+- **Results, before → after** (30 busy profiles with a 10s 429 window, 15 healthy profiles, 4 workers):
+
+  | | legacy | fixed |
+  |---|---|---|
+  | verified successes (121000 likes, rev 11) | 0 / 45 | 45 / 45 |
+  | successes claimed by the handler | 45 | 45 |
+  | profiles zeroed | 45 | 0 |
+  | attempts per verified success, busy account | n/a (none) | 1.13 |
+  | healthy account: oldest waiting job | 11.1s | 1.0s |
+  | healthy account: all verified by | never | 1s |
+  | busy account: all verified by | never | 14s (429 window is 10s) |
+- **Oldest waiting job is reported per account.** The queue-wide number went *up* under the fix (11s → 13s), because jobs that the busy account deliberately holds during its cooldown keep their first-dispatch age. Only the per-account number shows the isolation. The sampler reads the account ID from the serialized command without unserializing it.
+- **`pushedAt` survives releases (checked):** busy-account jobs were released up to 29 times and still report ages up to 13s. If release reset `pushedAt`, no age could exceed the 1–3s release delay.
+- **Two problems the real runs found, each fixed test-first:**
+  1. *The concurrency funnel throttled the healthy account by itself.* A job that found both slots busy was released for 1–3s, while a fetch takes about 30ms, so 15 healthy jobs took 10s. Now it polls for a slot every 100ms for up to `refresh.concurrency.wait_seconds` (2, which is 1–2s in practice because Laravel's limiter counts whole seconds) before releasing. The healthy account then finished in about 1s.
+  2. *A crash between the profile write and the attempt row lost the record of the write.* The first manual `kill -9` replay showed only a `duplicate` row and no `success`. The write and its attempt row now commit in one transaction, and the crash hook runs after that commit.
+- **Crash replay under real Horizon** (`evidence/crash-replay.txt`):
+  - `REFRESH_PAUSE_AFTER_WRITE_SECONDS=15` holds the job after its commit, then `pkill -9` kills every worker.
+  - About 60s later Redis delivered the same UUID as attempt 2, which was recorded as `duplicate`. The data was unchanged, `last_success_at` was kept and the pending claim was cleared.
+  - The deterministic version is `CrashReplayTest`.
+
 ### 7. Real source, Scout and docs (25 min)
 - `OnlyFansProfileSource`, the outcome of the step 2 spike:
   - same interface as the fake upstream
@@ -376,5 +405,5 @@ Steps 4 and 6 (before/after workload) are 85% of the grade and are never cut. Cu
 | 3 Repro | 20m | ~30m (TDD, schema, legacy handler) |
 | 4 Data protection | 35m | ~45m (TDD, 79 new tests) |
 | 5 Queue | 30m | ~45m (TDD, 48 new tests, Horizon fix) |
-| 6 Workload/report | 25m | |
+| 6 Workload/report | 25m | ~60m (TDD, 2 real-run findings fixed) |
 | 7 Real source/docs | 25m | |

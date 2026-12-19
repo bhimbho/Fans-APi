@@ -35,6 +35,9 @@ return [
     // Redis funnel per account: a slot is held at most this long if a worker dies.
     'concurrency' => [
         'slot_seconds' => 60,
+        // Poll for a free slot before releasing the job for 1–3s. Laravel's
+        // limiter counts whole seconds, so 2 means a wait of 1–2s.
+        'wait_seconds' => (int) env('REFRESH_CONCURRENCY_WAIT_SECONDS', 2),
     ],
 
     'retry' => [
@@ -43,6 +46,13 @@ return [
         'cap_seconds' => (int) env('REFRESH_BACKOFF_CAP_SECONDS', 60),
         'rate_limit_base_seconds' => (int) env('REFRESH_RATE_LIMIT_BASE_SECONDS', 5),
         'account_pause_seconds' => (int) env('REFRESH_ACCOUNT_PAUSE_SECONDS', 600),
+    ],
+
+    // Crash demo only: sleep this long after the profile write, before the job
+    // is acknowledged, so `kill -9` on the worker lands "after the DB write".
+    // Keep it below the job timeout (20s). 0 disables it.
+    'debug' => [
+        'pause_after_write_seconds' => (int) env('REFRESH_PAUSE_AFTER_WRITE_SECONDS', 0),
     ],
 
 ];
