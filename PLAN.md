@@ -201,6 +201,16 @@ RefreshProfileJob  (tries = 0, retryUntil = +15 min; limit enforced on upstream 
   5. A missing `likes` is stored as 0 instead of being rejected.
 - Commit as `repro: legacy handler + failing regression tests`.
 
+**Done.** Details in `evidence/incident-repro.md`; raw test output in `evidence/before-tests.txt`.
+- Built test-first: 15 incident tests were written before any code, and all 15 failed (`Profile` didn't exist).
+- After the infrastructure and the legacy handler:
+  - **8 characterization tests pass.** They pin what the broken handler does (`tests/Feature/Incident/LegacyHandlerTest.php`).
+  - **6 of 7 regression tests fail**, each because of the bug (`tests/Feature/Incident/RefreshRegressionTest.php`). They resolve `RefreshHandler` from config, so step 4 only switches the default to `fixed`; the tests must not be edited.
+- Full suite: 70 tests, 64 passing. The only failures are those 6.
+- Added: migrations for `accounts`, `profiles` and `refresh_attempts`; models and factories (`Profile::factory()->lastValid()` is the brief's 120,000 likes at revision 10); `Enums\RefreshOutcome`; `Data\{RefreshContext, FetchResponse}`; `Contracts\{ProfileSource, RefreshHandler}`; `Sources\FakeUpstreamSource`; `Persistence\AttemptRecorder`; `Refresh\LegacyRefreshHandler`; `config/refresh.php`.
+- `refresh_attempts.attempt_no` is the upstream call number within one job run. `job_attempt` is the queue's attempt number.
+- Not built yet: `RefreshProfileJob`. Nothing tests it in this step; it comes with the queue work in step 5.
+
 ### 4. Protect the data (35 min): 70% of the grade
 - `ProfileResponseParser` returns a `ProfileData` DTO or throws `MalformedResponse`:
   - readers are tried in the order `NestedProfileFormat`, then `TopLevelFormat`, then `OnlyFansFormat`; when both `likes` fields are present they must agree (see Assumptions)
@@ -317,7 +327,7 @@ Steps 4 and 6 (before/after workload) are 85% of the grade and are never cut. Cu
 | 0 Setup | 10m | ~45m (Docker, Sail, port conflicts) |
 | 1 Fake upstream | 15m | ~25m (TDD, upstream container) |
 | 2 Live-fetch spike | 20m | ~25m (spike + TDD signer) |
-| 3 Repro | 20m | |
+| 3 Repro | 20m | ~30m (TDD, schema, legacy handler) |
 | 4 Data protection | 35m | |
 | 5 Queue | 30m | |
 | 6 Workload/report | 25m | |
