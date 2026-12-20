@@ -40,7 +40,11 @@ final readonly class ProfileData
         }
     }
 
-    /** Columns to write; fields upstream did not provide are left out so stored values stay. */
+    /**
+     * Columns to write; fields upstream did not provide are left out so stored
+     * values stay. The extras are not a column here: ProfileWriter merges extra()
+     * key by key into the stored JSON, so a missing extra keeps its stored value too.
+     */
     public function columns(): array
     {
         return array_filter([
@@ -56,7 +60,6 @@ final readonly class ProfileData
             'is_verified' => $this->isVerified,
             'joined_at' => $this->joinedAt,
             'upstream_id' => $this->upstreamId,
-            'extra' => $this->extra() === [] ? null : json_encode($this->extra()),
         ], fn ($value) => $value !== null);
     }
 

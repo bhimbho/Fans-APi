@@ -27,8 +27,11 @@ use Illuminate\Support\Facades\Log;
  * response it came from carried no data:
  *
  *  - Error response (status not 2xx: a 429 or 500 recorded as success). Certain
- *    damage: the last valid likes and revision are restored from
- *    refresh_attempts, or with no history the revision is cleared.
+ *    damage: the latest demonstrably valid likes and revision before it are
+ *    restored from refresh_attempts, or with no history the revision is cleared.
+ *    Demonstrably valid means validated by the fixed handler (any likes,
+ *    including 0), or a legacy 2xx success with likes above 0. A legacy zero is
+ *    never evidence, because it is exactly what the bug produced.
  *  - HTTP 200 with likes 0. Ambiguous: an explicit 0 is valid, and from the
  *    database alone it can't be told apart from the new-format bug. The data is
  *    not touched; the revision watermark is lowered by one, so the same
@@ -112,12 +115,14 @@ final class RepairCorruptedProfiles
             return ['revalidate', $due + ($profile->revision === null ? [] : ['revision' => max(0, $profile->revision - 1)]), null];
         }
 
-        $firstDamage = $this->damaging($profile->attempts(), $since)->oldest('created_at')->oldest('id')->first();
         $good = $profile->attempts()
             ->where('outcome', RefreshOutcome::Success)
-            ->where('likes', '>', 0)
+            ->whereNotNull('likes')
             ->whereNotNull('revision')
-            ->where('created_at', '<', $firstDamage->created_at)
+            ->whereBetween('http_status', [200, 299])
+            ->where(fn ($q) => $q->where('handler', '!=', 'legacy')->orWhere('likes', '>', 0))
+            ->where(fn ($q) => $q->where('created_at', '<', $damage->created_at)
+                ->orWhere(fn ($q) => $q->where('created_at', $damage->created_at)->where('id', '<', $damage->id)))
             ->latest('created_at')->latest('id')
             ->first();
 

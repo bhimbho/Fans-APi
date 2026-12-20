@@ -409,6 +409,9 @@ RefreshProfileJob  (tries = 0, retryUntil = +15 min; limit enforced on upstream 
   - the nested username is checked
 
   It also adds full field coverage (`upstream_id`, plus an allow-listed `extra`), and the README now covers live setup and states the live limits.
+- **Follow-up to a third review of commit 27a75b7** (test-first, suite **289 of 289 passing**):
+  - Repair restores the latest demonstrably valid state, including a validated 0.
+  - The extras are merged key by key instead of replaced.
 
 ## Cut-list if time runs short
 Steps 4 and 6 (before/after workload) are 85% of the grade and are never cut. Cut in this order:

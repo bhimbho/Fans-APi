@@ -117,4 +117,47 @@ class ProfileWriterTest extends TestCase
         $this->assertNotNull($this->profile->last_failure_at);
         $this->assertSame('server_error: HTTP 500', $this->profile->last_failure_reason);
     }
+
+    #[Test]
+    public function extras_upstream_did_not_send_keep_their_stored_values(): void
+    {
+        $this->profile->update(['extra' => ['medias_count' => 2000, 'favorites_count' => 3, 'is_performer' => true]]);
+
+        $this->writer->apply($this->profile, $this->data(11, 121000, ['mediasCount' => 2104]));
+
+        $this->assertSame(
+            ['favorites_count' => 3, 'is_performer' => true, 'medias_count' => 2104],
+            collect($this->profile->fresh()->extra)->sortKeys()->all(),
+        );
+    }
+
+    #[Test]
+    public function a_response_with_no_extras_leaves_the_stored_extras_alone(): void
+    {
+        $this->profile->update(['extra' => ['medias_count' => 2000, 'is_performer' => true]]);
+
+        $this->writer->apply($this->profile, $this->data(11, 121000));
+
+        $this->assertSame(['is_performer' => true, 'medias_count' => 2000], collect($this->profile->fresh()->extra)->sortKeys()->all());
+    }
+
+    #[Test]
+    public function extras_are_merged_into_a_profile_that_has_none_yet(): void
+    {
+        $this->profile->update(['extra' => null]);
+
+        $this->writer->apply($this->profile, $this->data(11, 121000, ['favoritesCount' => 3]));
+
+        $this->assertSame(['favorites_count' => 3], $this->profile->fresh()->extra);
+    }
+
+    #[Test]
+    public function a_stale_revision_does_not_merge_its_extras_either(): void
+    {
+        $this->profile->update(['extra' => ['medias_count' => 2000]]);
+
+        $this->writer->apply($this->profile, $this->data(9, 1, ['mediasCount' => 1, 'isPerformer' => false]));
+
+        $this->assertSame(['medias_count' => 2000], $this->profile->fresh()->extra);
+    }
 }

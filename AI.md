@@ -17,7 +17,7 @@ Decisions I made, several of them overriding the AI's first approach:
 
 ## What was checked, and how
 
-- **Behaviour.** Every requirement has a test (281 in total). The broken handler's behaviour is pinned by characterization tests that pass against it. The correct behaviour is pinned by a regression suite that fails on the broken handler and passes on the fix.
+- **Behaviour.** Every requirement has a test (289 in total). The broken handler's behaviour is pinned by characterization tests that pass against it. The correct behaviour is pinned by a regression suite that fails on the broken handler and passes on the fix.
 - **Real runs, not just tests.** Several bugs only appeared under real Horizon workers, real Redis and real timing, so each claim in the README is backed by a run whose output is saved in `evidence/`:
   - the before/after workload
   - a `kill -9` crash replay
@@ -66,6 +66,11 @@ These are real mistakes from this task: the AI's, or the first version of a desi
     - **A nested `profile.username` wasn't checked** against the requested user.
     - The same review asked for full field coverage, live setup instructions, and plain statements of the live limits: one shared identity, and fetch time as the revision. These are now in the README.
 17. **A test I wrote that couldn't fail.** The fork-based cooldown race test passed on the old code too. I kept it as a stress check and added a deterministic one, which asserts the cooldown is exactly one Redis command (`eval`).
+18. **Two more bugs found by a third review (of commit 27a75b7):**
+    - **Repair restoration ignored valid zeros:** it only restored history with likes above 0. Example: 120000 at rev 10, then a validated 0 at rev 11, then a legacy 500 wipe. This was restored to 120000. It now restores the latest demonstrably valid state, including 0, and looks before the *latest* damage, not the first.
+    - **A response with only some extras erased the rest:** the extra JSON was replaced whole. It is now merged key by key in the same conditional UPDATE.
+
+    Both were fixed test-first (`evidence/review3-red.txt`, then `review3-green.txt`). One test was red only for a test-setup reason at first: the test source's clock was pinned to one ms, so the second fetch was a duplicate. It was fixed before it counted as red.
 
 ## What was not verified
 

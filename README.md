@@ -12,7 +12,7 @@ A small Laravel 13 service that fetches OnlyFans profiles. It runs on Postgres, 
   - Retries happen through the queue, with per-account cooldowns, concurrency caps and pauses.
 - **Live retrieval:** with `REFRESH_SOURCE=onlyfans`, the service tracks a real OnlyFans profile, and a Horizon job fetches it, validates it and stores it: every covered field, including the upstream id. That was verified end to end, twice (`evidence/live-refresh.txt`).
 - **Recovery:** the fix alone cannot heal the damage. The zeroed rows are stored at revision 11, so re-fetching revision 11 counts as a duplicate. `profiles:repair` never guesses values: an explicit 0 is valid, so a zero from an HTTP 200 is only re-checked against the upstream. The next fetch restored all 45 to 121,000 likes at revision 11. This was verified under real Horizon.
-- **Tests:** 281 (984 assertions), built test-first one step at a time. The red and green output of every step is in `evidence/`.
+- **Tests:** 289 (999 assertions), built test-first one step at a time. The red and green output of every step is in `evidence/`.
 
 ## Results
 
@@ -72,7 +72,7 @@ docker run --rm -u "$(id -u):$(id -g)" -v "$(pwd)":/var/www/html -w /var/www/htm
 ./vendor/bin/sail up -d          # app, fake upstream, horizon, scheduler, pgsql, redis
 ./vendor/bin/sail artisan key:generate
 ./vendor/bin/sail artisan migrate
-./vendor/bin/sail test           # 281 tests (Postgres `testing` DB, Redis DB 15)
+./vendor/bin/sail test           # 289 tests (Postgres `testing` DB, Redis DB 15)
 ```
 
 | Command | What it does |
@@ -201,8 +201,14 @@ The fix stops new damage, but it can't undo the existing damage:
 
 | Evidence on the legacy attempt | Meaning | Repair |
 |---|---|---|
-| Error status (a 429 or 500 recorded as success) | Certain damage: the response had no data | Restore the last valid likes and revision from `refresh_attempts`; with no history, clear the revision |
+| Error status (a 429 or 500 recorded as success) | Certain damage: the response had no data | Restore the **latest demonstrably valid** likes and revision from `refresh_attempts`, which may be 0; with no history, clear the revision |
 | HTTP 200 with likes 0 | Ambiguous: the new-format bug, or a real 0 | **Leave the data alone.** Lower the revision watermark by one, so the fixed handler can fetch the same revision once more and validate it. Older revisions are still refused. |
+
+"Demonstrably valid" means one of two things:
+- an attempt the fixed handler validated, with any likes, including 0
+- a legacy 2xx success with likes above 0
+
+A legacy zero is never used as evidence, because the bug produced exactly that. Example: 120000 at rev 10, then a validated 0 at rev 11, then a legacy 500 wipe. This is restored to 0 at rev 11, not 120000.
 
 In both cases:
 - The profile becomes due now.
@@ -310,7 +316,7 @@ Rollback means pausing refresh and investigating. **Never switch back to the leg
 | `mediasCount`, `favoritesCount`, `isPerformer`, `lastSeen` | `extra` JSON (allow-listed) | `medias_count`, `favorites_count`, `is_performer`, `last_seen_at` |
 | revision, or fetch time in ms | `revision` | `revision` |
 
-A field with the wrong type is left out and the stored value is kept; it is never guessed.
+A field that is missing or has the wrong type is left out, and the stored value is kept; it is never guessed. For the extras this is per key: they are merged into the stored JSON in the same conditional UPDATE (`extra = COALESCE(extra, '{}') || new`). So a response with only `mediasCount` updates that key and keeps the others.
 
 **Live setup** (not needed for anything else):
 1. The rules file is a JSON file with the published "dynamic rules" (`static_param`, `checksum_indexes`, `checksum_constant`, `prefix`/`suffix` or `format`, `app_token`). Community projects such as DATAHOARDERS/dynamic-rules publish it, and it rotates. It is **not** in the repo.
@@ -365,7 +371,7 @@ app/Recovery/           RepairCorruptedProfiles
 app/Sources/            FakeUpstreamSource, OnlyFans/ (OnlyFansSource, signer, rules)
 app/Workload/           PrepareWorkload, QueueSampler, WorkloadReporter
 app/FakeUpstream/       scripted fake upstream (scenarios in Redis, fixtures)
-tests/                  281 tests: Unit/ and Feature/ per area; Incident/ holds the characterization and regression suites
+tests/                  289 tests: Unit/ and Feature/ per area; Incident/ holds the characterization and regression suites
 evidence/               red and green runs per step, before/after and fairness workloads, crash replay, recovery, live fetch and refresh
 PLAN.md                 the plan, decisions and per-step notes
 AI.md                   how AI was used

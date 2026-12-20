@@ -42,7 +42,7 @@ class OnlyFansSourceTest extends TestCase
         Http::preventStrayRequests();
     }
 
-    private function source(?string $cookie = null, ?string $xBc = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678'): OnlyFansSource
+    private function source(?string $cookie = null, ?string $xBc = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678', ?\Closure $nowMs = null): OnlyFansSource
     {
         $signer = new class($this->signedPaths) implements RequestSigner
         {
@@ -65,7 +65,7 @@ class OnlyFansSourceTest extends TestCase
             connectTimeout: 2,
             cookie: $cookie,
             xBc: $xBc,
-            nowMs: fn () => self::NOW_MS,
+            nowMs: $nowMs ?? fn () => self::NOW_MS,
         );
     }
 
@@ -263,5 +263,32 @@ class OnlyFansSourceTest extends TestCase
             ->assertJsonPath('data.is_performer', true)
             ->assertJsonPath('data.last_seen_at', null)
             ->assertJsonPath('data.joined_at', '2019-03-14T00:00:00+00:00');
+    }
+
+    #[Test]
+    public function a_later_response_with_missing_or_invalid_extras_keeps_the_stored_ones(): void
+    {
+        $profile = Profile::factory()->create(['username' => 'madison420ivy', 'likes' => null, 'revision' => null]);
+        $clock = self::NOW_MS;
+        $this->app->instance(ProfileSource::class, $this->source(nowMs: function () use (&$clock) {
+            return $clock += 1000; // the live revision is the fetch time
+        }));
+        $first = json_decode($this->upstreamFixture('onlyfans_profile'), true);
+        // Next fetch: mediasCount changes, favoritesCount is missing, isPerformer has the wrong type.
+        $second = array_diff_key($first, ['favoritesCount' => true]);
+        $second['mediasCount'] = 2110;
+        $second['isPerformer'] = 'yes';
+        $responses = [$first, $second];
+        Http::fake(['*' => function () use (&$responses) {
+            return Http::response(array_shift($responses));
+        }]);
+
+        $this->app->make(RefreshProfile::class)->refresh($profile->fresh(), RefreshContext::forProfile($profile, 'job-1', 1, 'fixed'));
+        $this->app->make(RefreshProfile::class)->refresh($profile->fresh(), RefreshContext::forProfile($profile, 'job-2', 1, 'fixed'));
+
+        $this->assertSame(
+            ['favorites_count' => 3, 'is_performer' => true, 'medias_count' => 2110],
+            collect($profile->fresh()->extra)->sortKeys()->all(),
+        );
     }
 }

@@ -156,6 +156,60 @@ class RepairCorruptedProfilesTest extends TestCase
     }
 
     #[Test]
+    public function a_validated_zero_is_the_state_restored_not_an_older_nonzero(): void
+    {
+        // 120000/rev10, then the fixed handler validated 0/rev11, then a legacy 500 wiped the row.
+        $profile = Profile::factory()->lastValid()->create();
+        $this->attempt($profile, 'legacy', RefreshOutcome::Success, 120000, 10, $this->incident->subDay());
+        $this->attempt($profile, 'fixed', RefreshOutcome::Success, 0, 11, $this->incident->subHour());
+        $this->attempt($profile, 'legacy', RefreshOutcome::Success, 0, null, $this->incident->addMinute(), 500);
+        $profile->update(['likes' => 0, 'revision' => null]);
+
+        $result = $this->repair();
+
+        $profile = $profile->fresh();
+        $this->assertSame(1, $result->restored);
+        $this->assertSame(0, $profile->likes);
+        $this->assertSame(11, $profile->revision);
+    }
+
+    #[Test]
+    public function an_ambiguous_legacy_zero_is_not_evidence_of_a_valid_state(): void
+    {
+        // A legacy 200 zero can't be told apart from the bug, so the restore skips past it to rev 10;
+        // the fixed handler can then fetch rev 11 again and validate it.
+        $profile = Profile::factory()->lastValid()->create();
+        $this->attempt($profile, 'legacy', RefreshOutcome::Success, 120000, 10, $this->incident->subDay());
+        $this->attempt($profile, 'legacy', RefreshOutcome::Success, 0, 11, $this->incident->addMinutes(1));
+        $this->attempt($profile, 'legacy', RefreshOutcome::Success, 0, null, $this->incident->addMinutes(2), 500);
+        $profile->update(['likes' => 0, 'revision' => null]);
+
+        $this->repair();
+
+        $profile = $profile->fresh();
+        $this->assertSame(120000, $profile->likes);
+        $this->assertSame(10, $profile->revision);
+    }
+
+    #[Test]
+    public function a_state_validated_between_two_wipes_is_the_one_restored(): void
+    {
+        // 120000/rev10, wiped, re-validated by the fixed handler at 125000/rev12, wiped again.
+        $profile = Profile::factory()->lastValid()->create();
+        $this->attempt($profile, 'legacy', RefreshOutcome::Success, 120000, 10, $this->incident->subDay());
+        $this->attempt($profile, 'legacy', RefreshOutcome::Success, 0, null, $this->incident->addMinutes(1), 500);
+        $this->attempt($profile, 'fixed', RefreshOutcome::Success, 125000, 12, $this->incident->addMinutes(2));
+        $this->attempt($profile, 'legacy', RefreshOutcome::Success, 0, null, $this->incident->addMinutes(3), 429);
+        $profile->update(['likes' => 0, 'revision' => null]);
+
+        $this->repair();
+
+        $profile = $profile->fresh();
+        $this->assertSame(125000, $profile->likes);
+        $this->assertSame(12, $profile->revision);
+    }
+
+    #[Test]
     public function an_error_response_with_no_history_is_reset_so_any_revision_applies(): void
     {
         $profile = $this->wipedByError(status: 429, withHistory: false);
