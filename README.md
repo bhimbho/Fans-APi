@@ -14,6 +14,68 @@ A small Laravel 13 service that fetches OnlyFans profiles. It runs on Postgres, 
 - **Recovery:** the fix alone cannot heal the damage. The zeroed rows are stored at revision 11, so re-fetching revision 11 counts as a duplicate. `profiles:repair` never guesses values: an explicit 0 is valid, so a zero from an HTTP 200 is only re-checked against the upstream. The next fetch restored all 45 to 121,000 likes at revision 11. This was verified under real Horizon.
 - **Tests:** 289 (999 assertions), built test-first one step at a time. The red and green output of every step is in `evidence/`.
 
+## Setup
+
+**Prerequisites:** Docker (Desktop or Engine with Compose v2) and git. Nothing else on the host: PHP 8.5, Postgres 18, Redis 8, Horizon and the fake upstream all run in containers.
+
+**Host ports used:** 80 (app, Horizon and the fake upstream), 55432 (Postgres) and 6380 (Redis). If one is taken, change `APP_PORT`, `FORWARD_DB_PORT` or `FORWARD_REDIS_PORT` in `.env`.
+
+```sh
+git clone https://github.com/bhimbho/Fans-APi.git fansapi && cd fansapi   # or unzip the submission
+cp .env.example .env
+
+# Install dependencies once with Sail's composer image. There is no 8.5 image, so platform
+# checks are skipped; the app itself runs on PHP 8.5 in the containers.
+docker run --rm -u "$(id -u):$(id -g)" -v "$(pwd)":/var/www/html -w /var/www/html \
+    laravelsail/php84-composer:latest composer install --ignore-platform-reqs
+
+./vendor/bin/sail up -d            # app, fake upstream, horizon, scheduler, pgsql, redis (first build takes a few minutes)
+./vendor/bin/sail artisan key:generate
+./vendor/bin/sail artisan migrate
+```
+
+**Check it works:**
+
+```sh
+./vendor/bin/sail test                          # 289 tests (Postgres `testing` DB, Redis DB 15); about 10s
+./vendor/bin/sail artisan workload:run --mode=fixed   # about 20s: both accounts verified, 0 zeroed, 0 duplicates
+curl 'localhost/api/profiles?q=workload'        # the workload's profiles, through Scout
+```
+
+Horizon's dashboard is at `http://localhost/horizon`.
+
+**Reproducing the incident and the recovery** (sections 1 and 4):
+
+```sh
+REFRESH_HANDLER=legacy ./vendor/bin/sail up -d          # workers run the broken handler
+./vendor/bin/sail artisan workload:run --mode=legacy    # 45 of 45 profiles zeroed, all reported as success
+./vendor/bin/sail up -d                                 # back to the fixed handler
+./vendor/bin/sail artisan profiles:repair --since="-1 hour"           # dry run: what would change
+./vendor/bin/sail artisan profiles:repair --since="-1 hour" --apply   # the scheduler re-fetches them within a minute: 45 at 121000 likes
+```
+
+**Live OnlyFans source (optional):** needs a signing-rules file that is not in the repo; see "Live setup" in section 8.
+
+**After changing `.env`, restart every container:** `./vendor/bin/sail down && ./vendor/bin/sail up -d`. `sail up -d` only recreates containers whose compose settings changed. The scheduler (`schedule:work`) is a long-running process: it keeps the environment it started with and passes it to every command it runs. While testing these instructions I found the scheduler still using a default app name from before a rename. So it queued refreshes under a different Redis prefix from the one Horizon reads, and they sat there unprocessed.
+
+**Stopping:** `./vendor/bin/sail down` (add `-v` to delete the database and Redis volumes).
+
+### Commands
+
+| Command | What it does |
+|---|---|
+| `REFRESH_SOURCE=onlyfans ./vendor/bin/sail up -d` | Workers fetch from the real OnlyFans API instead of the fake upstream. Needs the signing rules file; see "Live setup" in section 8. |
+| `sail artisan profiles:track <username>... [--account=] [--now]` | Start tracking profiles. `--now` queues their first refresh immediately; otherwise the scheduler picks them up. |
+| `REFRESH_HANDLER=legacy ./vendor/bin/sail up -d` | Run the workers with the broken handler. Run `sail up -d` without the variable to go back to the fix. |
+| `sail artisan workload:run --mode=legacy\|fixed [--rate-limit-seconds=10] [--busy-delay-ms=0]` | Seed the two-account workload, dispatch it on its own queue, sample the queue every second and print and store the report. The mode must match the workers' handler. Not allowed in production. `--rate-limit-seconds=0 --busy-delay-ms=3000` is the slow-backlog fairness case. |
+| `sail artisan workload:report [run]` | Print a run's stored report (or the latest run's report, built live). |
+| `sail artisan profiles:dispatch-due` | Claim due profiles and queue one job each. The scheduler runs this every minute. |
+| `sail artisan profiles:repair --since=<time> [--apply]` | Find profiles the legacy handler zeroed, repair what there is evidence for, and make them due. A dry run unless `--apply` is given. |
+| `sail artisan onlyfans:fetch <username>` | Fetch one profile from the real API and validate it. Stores nothing and prints no values. |
+| `GET /api/profiles?q=ivy`, `GET /api/profiles/{username}` | Scout search, and one profile with its refresh state. |
+
+The fake upstream is at `http://localhost/fake-upstream/users/{username}` (`/fake-upstream/users/{username}` inside the Docker network). Its responses are scripted per username: status, fixture, delay, a count or time window, and Retry-After.
+
 ## Results
 
 The same repeatable workload ran against both handlers under Horizon with 4 workers:
@@ -32,7 +94,7 @@ The same repeatable workload ran against both handlers under Horizon with 4 work
 | Busy account: all profiles verified | never | after 28s (18–42s across 6 runs; see below) |
 | Duplicate profiles | 0 | 0 |
 
-Source files: `evidence/before-workload.txt` and `evidence/after-workload.txt`. Run them again with `workload:run`, described below.
+Source files: `evidence/before-workload.txt` and `evidence/after-workload.txt`. Run them again with `workload:run` (see Setup).
 
 **Why the busy account's finish time varies:** its account cooldown is randomized (5–10s first, then growing). When a probe lands just before the scenario's 10s 429 window ends, it gets another 429, and that job's next cooldown doubles. I checked this in the logs of the slowest runs. Retry cost doesn't vary: 1.07–1.13 attempts per verified success in every run.
 
@@ -58,36 +120,6 @@ Blocking for a slot made the spare workers wait on the busy account, so healthy 
 **The oldest waiting job is reported per account.** The queue-wide figure rose under the fix, from 12s to 23s. That's because the busy account's jobs are held deliberately during its cooldown, and they keep their first-dispatch time. Only the per-account figure shows what matters: the healthy account no longer waits behind the busy one. Ages are measured from Horizon's `pushedAt`. I checked that `pushedAt` survives a release: jobs released many times still reported ages of 23s.
 
 **Each run's report is stored when the run finishes.** The next run deletes and recreates the workload accounts, so `workload:report <old run>` prints the stored report. It refuses, rather than mixing in another run's data, for an old run that never finished.
-
-## Running it
-
-Everything runs in containers, so the host needs only Docker:
-
-```sh
-cp .env.example .env
-# Sail's own image is built from vendor/, so install dependencies once with Sail's composer
-# image (there is no 8.5 one; platform checks are skipped, the app itself runs on PHP 8.5)
-docker run --rm -u "$(id -u):$(id -g)" -v "$(pwd)":/var/www/html -w /var/www/html \
-    laravelsail/php84-composer:latest composer install --ignore-platform-reqs
-./vendor/bin/sail up -d          # app, fake upstream, horizon, scheduler, pgsql, redis
-./vendor/bin/sail artisan key:generate
-./vendor/bin/sail artisan migrate
-./vendor/bin/sail test           # 289 tests (Postgres `testing` DB, Redis DB 15)
-```
-
-| Command | What it does |
-|---|---|
-| `REFRESH_SOURCE=onlyfans ./vendor/bin/sail up -d` | Workers fetch from the real OnlyFans API instead of the fake upstream. Needs the signing rules file; see "Live setup" in section 8. |
-| `sail artisan profiles:track <username>... [--account=] [--now]` | Start tracking profiles. `--now` queues their first refresh immediately; otherwise the scheduler picks them up. |
-| `REFRESH_HANDLER=legacy ./vendor/bin/sail up -d` | Run the workers with the broken handler. Run `sail up -d` without the variable to go back to the fix. |
-| `sail artisan workload:run --mode=legacy\|fixed [--rate-limit-seconds=10] [--busy-delay-ms=0]` | Seed the two-account workload, dispatch it on its own queue, sample the queue every second and print and store the report. The mode must match the workers' handler. Not allowed in production. `--rate-limit-seconds=0 --busy-delay-ms=3000` is the slow-backlog fairness case. |
-| `sail artisan workload:report [run]` | Print a run's stored report (or the latest run's report, built live). |
-| `sail artisan profiles:dispatch-due` | Claim due profiles and queue one job each. The scheduler runs this every minute. |
-| `sail artisan profiles:repair --since=<time> [--apply]` | Find profiles the legacy handler zeroed, repair what there is evidence for, and make them due. A dry run unless `--apply` is given. |
-| `sail artisan onlyfans:fetch <username>` | Fetch one profile from the real API and validate it. Stores nothing and prints no values. |
-| `GET /api/profiles?q=ivy`, `GET /api/profiles/{username}` | Scout search, and one profile with its refresh state. |
-
-Horizon's dashboard is at `http://localhost/horizon`. The fake upstream is at `http://localhost/fake-upstream/users/{username}` (`/fake-upstream/users/{username}` inside the Docker network). Its responses are scripted per username: status, fixture, delay, a count or time window, and Retry-After.
 
 ## 1. Investigation: reproducing the incident
 
@@ -250,7 +282,7 @@ In this run all 45 damaging attempts were HTTP 200s, so all went through the "re
 
 **Rollout**
 1. Run the workload and the regression suite in staging.
-2. Deploy the fixed handler with the scheduler still paused, then resume Horizon.
+2. Deploy the fixed handler with the scheduler still paused, then resume Horizon. Restart **every** long-running process on deploy: `horizon:terminate` for the workers, and a restart of the `schedule:work` process. A scheduler left running keeps its old environment and code, and here that once meant queueing under the wrong Redis prefix (see Setup).
 3. `profiles:repair --since=… ` as a dry run; check the count against the blast-radius query; then `--apply`.
 4. Resume the scheduler. Damaged profiles are due now, so they are re-fetched first.
 
@@ -353,10 +385,6 @@ A field that is missing or has the wrong type is left out, and the stored value 
 - **Live account isolation isn't connected.** On the real API, every account shares one identity: guest requests, plus one optional cookie from `.env`. `accounts.credential` is modelled and encrypted but not used. So the per-account cooldowns, pauses and caps are proven on the fake upstream's separate account buckets, but they don't map to real upstream identities yet. Connecting them means passing the account's credential into `ProfileSource::fetch`.
 - The live revision is the fetch time, so the live ordering guarantee is weaker than the one the revision tests prove (section 8).
 - The fairness fix trades worker capacity for churn: deferrals are cheap but frequent. It hasn't been measured beyond 4 workers.
-
-## Time spent
-
-About 7 hours against a 2.5-hour target, including two rounds of outside review. Setup (Docker, Sail, port conflicts) took about 45 minutes, and writing every step test-first roughly doubled the build time. The time per step is in the [PLAN.md](PLAN.md) time log.
 
 ## Map
 

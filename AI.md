@@ -25,7 +25,7 @@ Decisions I made, several of them overriding the AI's first approach:
   - a live OnlyFans profile fetched and stored through the service by a Horizon job
 - **Reading the framework source.** I didn't rely on what the AI remembered about Laravel. Specific behaviours were checked in `vendor/`:
   - Horizon's `pushedAt` survives a release
-  - the concurrency limiter counts whole seconds and polls with `Sleep`
+  - the concurrency limiter counts whole seconds and polls with `Sleep`. That's why the middleware now calls `block(0)` and releases the job instead of waiting.
   - Scout's database engine uses `ILIKE` on Postgres
   - Laravel calls `setUp{Trait}` on test traits automatically
 
@@ -71,6 +71,7 @@ These are real mistakes from this task: the AI's, or the first version of a desi
     - **A response with only some extras erased the rest:** the extra JSON was replaced whole. It is now merged key by key in the same conditional UPDATE.
 
     Both were fixed test-first (`evidence/review3-red.txt`, then `review3-green.txt`). One test was red only for a test-setup reason at first: the test source's clock was pinned to one ms, so the second fetch was a duplicate. It was fixed before it counted as red.
+19. **A stale scheduler found while testing the setup instructions.** I followed the README's own incident-and-recovery steps. The repair applied, but nothing was re-fetched. The scheduler container had started two minutes before the project was renamed and had never restarted. So its `schedule:work` parent still passed the old default name to every child command, which queued jobs under the `laravel-` Redis prefix while Horizon read `fans-api-`. I confirmed it from the container start time, the rename commit and the stranded jobs' `pushedAt`. The scheduler was restarted and the steps re-run (45 of 45 recovered). The README now says to restart every container after a config change, and the production plan says to restart the scheduler on deploy. The 60-minute stale-claim recovery would have re-dispatched those jobs later anyway.
 
 ## What was not verified
 
